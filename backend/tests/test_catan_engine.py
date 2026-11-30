@@ -547,3 +547,97 @@ def test_random_games_stay_consistent(seed):
         held = sum(len(p["cards"]) + len(p["new_cards"]) for p in g.players)
         assert held + len(g.deck) <= len(DECK)
     assert g.phase == "over", "random game never finished"
+
+
+# --- events ---
+
+
+def last(g, kind, viewer="p0"):
+    return [e for e in g.view(viewer)["log"] if e["kind"] == kind][-1]
+
+
+def test_roll_event_says_what_each_building_earned():
+    g = setup(make(3))
+    for a in range(1, 7):
+        for b in range(1, 7):
+            if a + b == 7:
+                continue
+            before = [dict(p["hand"]) for p in g.players]
+            g.phase = "roll"
+            rig(g, a, b)
+            act(g, g.current, "roll")
+            e = last(g, "rolled")
+            assert e["dice"] == [a, b]
+            for p in e["payouts"]:
+                before[p["seat"]][p["resource"]] += p["n"]
+                assert p["n"] > 0
+                assert p["vertex"] in TOPOLOGY.tile_vertices[p["tile"]]
+                assert g.buildings[p["vertex"]]["owner"] == p["seat"]
+                assert g.board["tiles"][p["tile"]]["token"] == a + b
+            assert before == [p["hand"] for p in g.players]
+            clear_hands(g)
+
+
+def test_roll_event_reports_the_blocked_tile():
+    g = setup(make())
+    vertex, b = next(iter(g.buildings.items()))
+    tile = next(
+        t for t in TOPOLOGY.vertex_tiles[vertex] if g.board["tiles"][t]["token"]
+    )
+    total = g.board["tiles"][tile]["token"]
+    g.robber = tile
+    rig(g, min(6, total - 1), total - min(6, total - 1))
+    act(g, g.current, "roll")
+    e = last(g, "rolled")
+    assert e["blocked"] == tile
+    assert all(p["tile"] != tile for p in e["payouts"])
+
+
+def test_setup_payout_is_reported():
+    g = setup(make())
+    for seat in range(2):
+        hand = {r: 0 for r in RESOURCES}
+        for e in g.view(None)["log"]:
+            if e["kind"] == "built" and e["seat"] == seat:
+                for p in e["payouts"]:
+                    hand[p["resource"]] += p["n"]
+        assert hand == g.players[seat]["hand"]
+
+
+def test_stolen_resource_is_only_shown_to_thief_and_victim():
+    g = main_phase(3)
+    give(g, 1, ore=3)
+    tile = next(
+        t for t in range(19) if t != g.robber and g._victims(0, t) == [1]
+    )
+    g.phase, g.resume = "robber", "main"
+    act(g, 0, "robber", tile=tile, victim=1)
+    assert last(g, "robbed", "p0")["resource"] == "ore"
+    assert last(g, "robbed", "p1")["resource"] == "ore"
+    for outsider in ("p2", None, "stranger"):
+        assert "resource" not in last(g, "robbed", outsider)
+        assert not any(
+            k.startswith("_") for e in g.view(outsider)["log"] for k in e
+        )
+
+
+def test_bought_card_is_only_shown_to_its_buyer():
+    g = main_phase(3)
+    give(g, 0, wool=1, grain=1, ore=1)
+    act(g, 0, "buy_card")
+    assert last(g, "bought", "p0")["card"] == g.players[0]["new_cards"][0]
+    for outsider in ("p1", "p2", None):
+        assert "card" not in last(g, "bought", outsider)
+
+
+def test_event_numbers_keep_rising_and_failed_actions_leave_none():
+    g = main_phase()
+    before = g.view("p0")["log"]
+    with pytest.raises(RuleError):
+        act(g, 0, "city", vertex=0)
+    assert g.view("p0")["log"] == before
+    for _ in range(200):
+        g._note("declined")
+    numbers = [e["n"] for e in g.view("p0")["log"]]
+    assert numbers == list(range(numbers[0], numbers[0] + len(numbers)))
+    assert numbers[-1] == before[-1]["n"] + 200

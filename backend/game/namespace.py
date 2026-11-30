@@ -22,6 +22,8 @@ logger = logging.getLogger(__name__)
 # How long a player must be gone before others may remove them.
 ABSENT_SECONDS = 60
 BOT_DELAY = 0.9
+# After a roll bots also wait, in units of BOT_DELAY, for players to watch it.
+ROLL_PAUSE, PAYOUT_PAUSE = 1, 2.5
 CHAT_LIMIT, CHAT_WINDOW = 5, 8.0  # messages per seconds
 
 
@@ -310,11 +312,18 @@ class GameNamespace(AsyncNamespace):
         if has_bots and table.status == "playing" and table.id not in self.bot_tasks:
             self.bot_tasks[table.id] = asyncio.create_task(self._run_bots(table))
 
+    @staticmethod
+    def _watch_time(table: Table) -> float:
+        last = table.game.log[-1] if table.game else {}
+        if last.get("payouts"):
+            return PAYOUT_PAUSE
+        return ROLL_PAUSE if last.get("kind") == "rolled" else 0
+
     async def _run_bots(self, table: Table) -> None:
         """Play bot moves until a human is needed or every human has gone."""
         try:
             while True:
-                await asyncio.sleep(self.bot_delay)
+                await asyncio.sleep(self.bot_delay * (1 + self._watch_time(table)))
                 present = self._present(table.id)
                 if (
                     self.service.tables.get(table.id) is not table

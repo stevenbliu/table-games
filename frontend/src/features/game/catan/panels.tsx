@@ -272,9 +272,12 @@ export function PickDialog({
 export function PlayerList({
   game,
   connected,
+  held,
   onRemove,
 }: {
   game: GameView;
+  /** Cards not shown yet, because they are still flying over. */
+  held: (seat: number) => number;
   connected: string[];
   onRemove: (playerId: string) => void;
 }) {
@@ -285,6 +288,7 @@ export function PlayerList({
         return (
           <li
             key={p.seat}
+            data-seat={p.seat}
             className={game.waitingOn.includes(p.seat) ? styles.activePlayer : undefined}
             style={{ '--seat': p.color, opacity: p.active ? 1 : 0.5 } as CSSProperties}
           >
@@ -302,7 +306,7 @@ export function PlayerList({
               </span>
             </div>
             <div className={styles.stats}>
-              <span>Hand <b>{p.handCount}</b></span>
+              <span>Hand <b>{p.handCount - held(p.seat)}</b></span>
               <span>Cards <b>{p.cardCount}</b></span>
               <span>Knights <b>{p.knights}</b></span>
               <span>Road <b>{p.roadLength}</b></span>

@@ -39,7 +39,18 @@ function DropIn({ children, height = 1.4 }: { children: ReactNode; height?: numb
 const darker = (color: string, k: number) => `#${new THREE.Color(color).multiplyScalar(k).getHexString()}`;
 
 /** A disc lying on the tile that always turns its number to the camera. */
-export function NumberToken({ value, position }: { value: number; position: Point }) {
+export function NumberToken({
+  value,
+  position,
+  state = 'idle',
+}: {
+  value: number;
+  position: Point;
+  /** Hops when its tile pays, shakes when the robber stops it paying. */
+  state?: 'idle' | 'hit' | 'blocked';
+}) {
+  const since = useRef({ state, time: 0 });
+  const face = useRef<THREE.MeshStandardMaterial>(null);
   const ref = useRef<THREE.Group>(null);
   const texture = useCanvasTexture(256, String(value), (ctx, s) => {
     const hot = value === 6 || value === 8;
@@ -65,10 +76,16 @@ export function NumberToken({ value, position }: { value: number; position: Poin
       ctx.fill();
     }
   });
-  useFrame(({ camera }) => {
-    if (ref.current) {
-      ref.current.rotation.y = Math.atan2(camera.position.x, camera.position.z);
-    }
+  useFrame(({ camera }, delta) => {
+    if (!ref.current) return;
+    ref.current.rotation.y = Math.atan2(camera.position.x, camera.position.z);
+    if (since.current.state !== state) since.current = { state, time: 0 };
+    since.current.time += Math.min(delta, 0.05);
+    const t = since.current.time;
+    const hop = state === 'hit' && t < 0.9 ? Math.abs(Math.sin((t / 0.45) * Math.PI)) * (0.55 - t * 0.5) : 0;
+    const shake = state === 'blocked' && t < 0.6 ? Math.sin(t * 50) * 0.07 * (1 - t / 0.6) : 0;
+    ref.current.position.set(position[0] + shake, position[1] + hop, position[2]);
+    if (face.current) face.current.emissiveIntensity = state === 'idle' ? 0 : 0.35;
   });
   return (
     <group ref={ref} position={position}>
@@ -78,7 +95,14 @@ export function NumberToken({ value, position }: { value: number; position: Poin
       </mesh>
       <mesh position={[0, 0.032, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={noRaycast}>
         <circleGeometry args={[0.29, 32]} />
-        <meshStandardMaterial map={texture} roughness={0.7} />
+        <meshStandardMaterial
+          ref={face}
+          map={texture}
+          color={state === 'blocked' ? '#f0604e' : '#ffffff'}
+          roughness={0.7}
+          emissive={state === 'blocked' ? '#c4150c' : '#ffcf5c'}
+          emissiveIntensity={0}
+        />
       </mesh>
     </group>
   );

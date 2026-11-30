@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { GameView } from '../types';
+import type { Hit } from './Board3D';
 import { GROUND, groundTexture, seeded, type Terrain } from './art';
 import { onPick, TOP, UNIT_X, type Point } from './space';
 
@@ -48,12 +49,14 @@ function Tile({
   terrain,
   selectable,
   active,
+  flash,
   onClick,
 }: {
   position: Point;
   terrain: Terrain;
   selectable: boolean;
   active: boolean;
+  flash: 'paid' | 'blocked' | null;
   onClick: () => void;
 }) {
   const [hover, setHover] = useState(false);
@@ -62,7 +65,9 @@ function Tile({
 
   useFrame(({ clock }) => {
     if (!top.current) return;
-    const pulse = active ? 0.22 + 0.16 * Math.sin(clock.elapsedTime * 4) : 0;
+    const pulse = flash
+      ? 0.5 + 0.25 * Math.sin(clock.elapsedTime * 14)
+      : active ? 0.22 + 0.16 * Math.sin(clock.elapsedTime * 4) : 0;
     top.current.emissiveIntensity = Math.max(glow, pulse);
   });
 
@@ -87,8 +92,9 @@ function Tile({
         ref={top}
         attach="material-0"
         map={groundTexture(terrain)}
+        color={flash === 'blocked' ? '#e0402f' : '#ffffff'}
         roughness={0.95}
-        emissive={selectable ? '#ffffff' : '#ffd873'}
+        emissive={flash === 'blocked' ? '#c4150c' : selectable ? '#ffffff' : '#ffd873'}
       />
       <meshStandardMaterial attach="material-1" color={GROUND[terrain].side} roughness={1} />
     </mesh>
@@ -313,9 +319,13 @@ function Instances({ kind, items }: { kind: Kind; items: Item[] }) {
 
 export default function Land({
   game,
+  rolled,
+  hit,
   onRobber,
 }: {
   game: GameView;
+  rolled: number;
+  hit: Hit | null;
   onRobber: (tile: number) => void;
 }) {
   // Tiles never change during a game, but a new array arrives with every update.
@@ -328,7 +338,6 @@ export default function Land({
   );
   useEffect(() => () => beach.dispose(), [beach]);
 
-  const rolled = game.dice ? game.dice[0] + game.dice[1] : 0;
   const legal = game.me?.legal.robber;
 
   return (
@@ -350,6 +359,13 @@ export default function Land({
               terrain={t.terrain}
               selectable={!!legal && String(t.id) in legal}
               active={t.token === rolled && t.id !== game.robber}
+              flash={
+                hit?.blocked === t.id
+                  ? 'blocked'
+                  : hit && hit.total === t.token && t.id !== game.robber
+                    ? 'paid'
+                    : null
+              }
               onClick={() => onRobber(t.id)}
             />
           </group>

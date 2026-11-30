@@ -3,8 +3,9 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAppSelector } from '@/app/hooks';
 import ChatPanel from '../ChatPanel';
 import type { ChatEntry } from '../gameSocket';
-import Board3D from './board/Board3D';
+import Board3D, { type BoardPoints } from './board/Board3D';
 import Dice from './Dice';
+import GameLog from './GameLog';
 import { PieceIcon, ResourceIcon } from './icons';
 import {
   BundleText,
@@ -25,7 +26,11 @@ import {
   type Resource,
   type TableState,
 } from './types';
+import Payouts from './Payouts';
+import SoundControl from './SoundControl';
+import { useGameSounds } from './useGameSounds';
 import { useGameTable } from './useGameTable';
+import { useReveal } from './useReveal';
 import styles from './catan.module.css';
 
 export default function GamePage() {
@@ -183,7 +188,11 @@ function ResourceCard({ resource, count }: { resource: Resource; count: number }
     if (amount) setChange((prev) => ({ amount, key: (prev?.key ?? 0) + 1 }));
   }, [count]);
   return (
-    <div className={`${styles.card} ${styles[resource]}`} data-empty={count === 0}>
+    <div
+      className={`${styles.card} ${styles[resource]}`}
+      data-empty={count === 0}
+      data-hand={resource}
+    >
       <ResourceIcon resource={resource} size={40} />
       <span>{resource}</span>
       <b>{count}</b>
@@ -203,13 +212,16 @@ function Playing({ table, game, chat, send }: TableProps & { game: GameView }) {
   const [picking, setPicking] = useState<'plenty' | 'monopoly' | null>(null);
   const [stealTile, setStealTile] = useState<number | null>(null);
   const [leaving, setLeaving] = useState(false);
-  const logRef = useRef<HTMLDivElement>(null);
+  const pointsRef = useRef<BoardPoints | null>(null);
   const [tab, setTab] = useState<'log' | 'chat'>('log');
   // The history can be trimmed, so unread is tracked by time rather than count.
   const [readAt, setReadAt] = useState(() => Date.now() / 1000);
   const userId = useAppSelector((state) => state.auth.userId);
   const lastAt = chat[chat.length - 1]?.at ?? 0;
   const unread = chat.filter((m) => m.at > readAt && m.user_id !== userId).length;
+
+  const { reveal, rolling, paying, held } = useReveal(game);
+  useGameSounds(game, reveal, chat, userId);
 
   const me = game.me;
   const myTurn = !!me && game.current === me.seat && game.phase !== 'over';
@@ -225,10 +237,6 @@ function Playing({ table, game, chat, send }: TableProps & { game: GameView }) {
     setPicking(null);
     setStealTile(null);
   }, [game.turn, game.phase]);
-
-  useEffect(() => {
-    logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
-  }, [game.log, tab]);
 
   useEffect(() => {
     if (tab === 'chat') setReadAt((prev) => Math.max(prev, lastAt));
@@ -284,11 +292,22 @@ function Playing({ table, game, chat, send }: TableProps & { game: GameView }) {
           {game.dice && (
             <Dice values={game.dice} roll={game.turn} />
           )}
-          <span>{statusText(game)}</span>
+          <span>{rolling ? `${game.players[game.current].name} rolled...` : statusText(game)}</span>
         </div>
+        <SoundControl />
         <Board3D
           game={game}
           mode={forced ?? mode}
+          rolled={game.dice && !rolling ? game.dice[0] + game.dice[1] : 0}
+          hit={
+            paying && reveal?.event.kind === 'rolled'
+              ? {
+                  total: reveal.event.dice[0] + reveal.event.dice[1],
+                  blocked: reveal.event.blocked,
+                }
+              : null
+          }
+          pointsRef={pointsRef}
           onSettlement={(vertex) => build({ type: 'settlement', vertex })}
           onCity={(vertex) => build({ type: 'city', vertex })}
           onRoad={(edge) => build({ type: 'road', edge })}
@@ -308,6 +327,7 @@ function Playing({ table, game, chat, send }: TableProps & { game: GameView }) {
         <PlayerList
           game={game}
           connected={table.connected}
+          held={held}
           onRemove={(id) => send('remove_absent', { player_id: id })}
         />
         <div className={styles.tabs} role="tablist">
@@ -319,11 +339,7 @@ function Playing({ table, game, chat, send }: TableProps & { game: GameView }) {
           </button>
         </div>
         {tab === 'log' ? (
-          <div className={styles.log} ref={logRef} aria-label="Game log">
-            {game.log.map((line, i) => (
-              <p key={i}>{line}</p>
-            ))}
-          </div>
+          <GameLog game={game} before={rolling ? reveal!.event.n : undefined} />
         ) : (
           <ChatPanel messages={chat} onSend={(text) => send('chat', { text })} />
         )}
@@ -331,11 +347,11 @@ function Playing({ table, game, chat, send }: TableProps & { game: GameView }) {
           Bank:{' '}
           {RESOURCES.map((r) => (
             <span key={r} className={styles.bundle}>
-              <ResourceIcon resource={r} size={18} label={r} /> {game.bank[r]}
+              <ResourceIcon resource={r} size={18} label={r} /> {game.bank[r] + held(null, r)}
             </span>
           ))}
           <span className={styles.bundle}>
-            <PieceIcon kind="card" size={18} /> {game.deckCount} cards
+            <PieceIcon kind="card" size={18} /> {game.deckCount}
           </span>
         </p>
         {me && game.phase === 'over' && (
@@ -358,7 +374,7 @@ function Playing({ table, game, chat, send }: TableProps & { game: GameView }) {
         <div className={styles.bar}>
           <div className={styles.hand} aria-label="Your resources">
             {RESOURCES.map((r) => (
-              <ResourceCard key={r} resource={r} count={me.hand[r]} />
+              <ResourceCard key={r} resource={r} count={me.hand[r] - held(me.seat, r)} />
             ))}
           </div>
           {playing && (
@@ -428,7 +444,9 @@ function Playing({ table, game, chat, send }: TableProps & { game: GameView }) {
         </div>
       )}
 
-      {playing && game.phase === 'discard' && me!.discard > 0 && <DiscardDialog game={game} act={act} />}
+      {reveal && paying && <Payouts key={reveal.event.n} reveal={reveal} game={game} points={pointsRef} />}
+
+      {playing && !rolling && game.phase === 'discard' && me!.discard > 0 && <DiscardDialog game={game} act={act} />}
       {trading && main && <TradeDialog game={game} act={act} onClose={() => setTrading(false)} />}
       {picking && <PickDialog card={picking} act={act} onClose={() => setPicking(null)} />}
       {stealTile !== null && me && (

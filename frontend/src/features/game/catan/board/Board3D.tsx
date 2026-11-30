@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type RefObject } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
@@ -18,11 +18,27 @@ import {
 } from './pieces';
 import { reducedMotion, TOP, UNIT_X, type Point } from './space';
 
+/** Where things on the board are on the screen. */
+export interface BoardPoints {
+  tile: (id: number) => { x: number; y: number };
+  vertex: (id: number) => { x: number; y: number };
+}
+
+/** The tiles a roll hit, while they are being shown off. */
+export interface Hit {
+  total: number;
+  blocked: number | null;
+}
+
 interface BoardProps {
   game: GameView;
   mode?: BuildMode;
   /** A slowly turning scene with no controls, for the home and login pages. */
   showcase?: boolean;
+  /** Lights up the rolled tiles. */
+  rolled?: number;
+  hit?: Hit | null;
+  pointsRef?: RefObject<BoardPoints | null>;
   onSettlement?: (vertex: number) => void;
   onCity?: (vertex: number) => void;
   onRoad?: (edge: number) => void;
@@ -47,6 +63,33 @@ function FitCamera({ showcase }: { showcase: boolean }) {
     cam.lookAt(0, 0, 0);
     cam.updateProjectionMatrix();
   }, [camera, size, showcase]);
+  return null;
+}
+
+function Locate({
+  pointsRef,
+  tile,
+  vertex,
+}: {
+  pointsRef: RefObject<BoardPoints | null>;
+  tile: (id: number) => Point;
+  vertex: (id: number) => Point;
+}) {
+  const { camera, gl } = useThree();
+  useEffect(() => {
+    const screen = (point: Point) => {
+      const box = gl.domElement.getBoundingClientRect();
+      const v = new THREE.Vector3(...point).project(camera);
+      return { x: box.left + ((v.x + 1) / 2) * box.width, y: box.top + ((1 - v.y) / 2) * box.height };
+    };
+    pointsRef.current = { tile: (id) => screen(tile(id)), vertex: (id) => screen(vertex(id)) };
+  });
+  useEffect(
+    () => () => {
+      pointsRef.current = null;
+    },
+    [pointsRef]
+  );
   return null;
 }
 
@@ -86,6 +129,9 @@ export default function Board3D({
   game,
   mode = null,
   showcase = false,
+  rolled = 0,
+  hit = null,
+  pointsRef,
   onSettlement = nothing,
   onCity = nothing,
   onRoad = nothing,
@@ -117,6 +163,9 @@ export default function Board3D({
       gl={{ antialias: true, alpha: true }}
     >
       <FitCamera showcase={showcase} />
+      {pointsRef && (
+        <Locate pointsRef={pointsRef} tile={(id) => tile(id, TOP)} vertex={(id) => vertex(id)} />
+      )}
       <Lights />
       {!showcase && (
         <OrbitControls
@@ -133,12 +182,21 @@ export default function Board3D({
 
       <Turntable on={showcase}>
         <Ocean still={reducedMotion()} />
-        <Land game={game} onRobber={onRobber} />
+        <Land game={game} rolled={rolled} hit={hit} onRobber={onRobber} />
 
         {game.tiles.map((t) => {
           if (!t.token) return null;
           const [x, , z] = tile(t.id);
-          return <NumberToken key={t.id} value={t.token} position={[x, TOP + 0.04, z + 0.1]} />;
+          const state =
+            hit?.total !== t.token ? 'idle' : hit.blocked === t.id ? 'blocked' : 'hit';
+          return (
+            <NumberToken
+              key={t.id}
+              value={t.token}
+              position={[x, TOP + 0.04, z + 0.1]}
+              state={t.id === game.robber && state === 'hit' ? 'idle' : state}
+            />
+          );
         })}
 
         {game.ports.map((port) => {
