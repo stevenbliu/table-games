@@ -1,18 +1,23 @@
-from pydantic import BaseModel
-from typing import List
+from typing import List, Optional
+
+from pydantic import BaseModel, Field
 
 
-class Game(BaseModel):
-    game_id: str
-    room_id: str
+class CreateGameRequest(BaseModel):
+    name: str = Field(default="", max_length=40)
+    max_players: int = Field(default=4, ge=2, le=4)
+
+
+class GamePlayer(BaseModel):
+    id: str
     name: str
-    host_player_id: str
+
+
+class GameSummary(BaseModel):
+    id: str
+    name: str
+    host_id: Optional[str]
     max_players: int
-    players: List[str]
-
-
-class GameData:
-    def __init__(self, game_name, host_player_id, max_players):
-        self.game_name = game_name
-        self.host_player_id = host_player_id
-        self.max_players = max_players
+    status: str  # waiting | playing | finished
+    players: List[GamePlayer]
+    created_at: float

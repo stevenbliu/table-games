@@ -1,55 +1,33 @@
-from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel
 from typing import List
 
-from backend.game.service import GameService, Game
+from fastapi import APIRouter, Depends, HTTPException
 
-router = APIRouter(prefix="/api", tags=["game"])
+from backend.auth.routes import get_current_user
+from backend.game.catan.engine import RuleError
+from backend.game.models import CreateGameRequest, GamePlayer, GameSummary
+from backend.game.service import game_service
 
-
-# --- Request & Response Schemas ---
-class CreateGameRequest(BaseModel):
-    game_name: str
-    host_player_id: str
-    max_players: int = 4
-
-
-class JoinGameRequest(BaseModel):
-    game_id: str
-    player_id: str
+# Mounted under /api by main.py.
+router = APIRouter(prefix="/games", tags=["game"])
 
 
-class CreateGameResponse(BaseModel):
-    game: Game
-    join_url: str
+@router.get("", response_model=List[GameSummary])
+async def list_games():
+    return game_service.list()
 
 
-# --- Routes ---
-
-
-@router.post("/create_game", response_model=CreateGameResponse)
-def create_game(data: CreateGameRequest, request: Request):
-    game = GameService.create_game(data)
-    join_url = str(request.base_url) + f"api/games/{game.game_id}"
-    return CreateGameResponse(game=game, join_url=join_url)
-
-
-@router.post("/join_game", response_model=Game)
-def join_game(data: JoinGameRequest):
+@router.post("", response_model=GameSummary, status_code=201)
+async def create_game(data: CreateGameRequest, user=Depends(get_current_user)):
+    player = GamePlayer(id=user["id"], name=user["username"])
     try:
-        return GameService.join_game(data.game_id, data.player_id)
-    except ValueError as e:
+        return game_service.create(player, data.name, data.max_players).summary()
+    except RuleError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
 
-@router.get("/games/{game_id}", response_model=Game)
-def get_game(game_id: str):
-    game = GameService.get_game(game_id)
-    if not game:
-        raise HTTPException(status_code=404, detail="Game not found")
-    return game
-
-
-@router.get("/games", response_model=List[Game])
-def list_games():
-    return GameService.list_games()
+@router.get("/{game_id}", response_model=GameSummary)
+async def get_game(game_id: str):
+    try:
+        return game_service.get(game_id).summary()
+    except RuleError as e:
+        raise HTTPException(status_code=404, detail=str(e))

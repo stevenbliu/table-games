@@ -13,6 +13,7 @@ import { socketMiddleware } from '../features/websocket/socketMiddleware';
 import { socketResponseMiddleware } from '../features/websocket/wsResponseMiddleware';
 
 import authReducer from '../features/auth/authSlice'
+import { saveSession } from '../features/auth/session';
 import { authApi } from '../features/auth/api/authApi'; // Import your API slice
 import { chatApi } from '../features/chat/api/chatApi'; // Import your API slice
 
@@ -37,6 +38,15 @@ export const store = configureStore({
       socketMiddleware,
       socketResponseMiddleware
     ),
+});
+
+let savedAuth = store.getState().auth;
+store.subscribe(() => {
+  const { auth } = store.getState();
+  if (auth === savedAuth) return;
+  savedAuth = auth;
+  const { token, userId, username, isGuest } = auth;
+  saveSession(token && userId && username ? { token, userId, username, isGuest } : null);
 });
 
 // Typed types

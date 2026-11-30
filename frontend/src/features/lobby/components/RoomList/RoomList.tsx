@@ -1,66 +1,44 @@
 import React from 'react';
 import styles from './RoomList.module.css';
-
-const isLoggingEnabled = import.meta.env.MODE === 'development';
-
-const log = (...args: unknown[]) => {
-  if (isLoggingEnabled) {
-    console.log(...args);
-  }
-};
-
-type Player = {
-  id: string;
-  name: string;
-  ready: boolean;
-};
-
-export interface GameRoom {
-  id: string; // backend uses "id" instead of "game_id"
-  name: string;
-  players: Player[];
-  maxPlayers: number; // backend uses "maxPlayers" instead of "maxPlayers"
-  createdAt: string;
-  date?: string; // optional because some objects may not have it
-}
+import type { GameSummary } from '../../lobbyApi';
 
 type RoomListProps = {
-  games: GameRoom[];
-  onJoin: (gameId: string) => void;
+  games: GameSummary[];
+  userId: string | null;
+  onOpen: (gameId: string) => void;
 };
 
-const RoomList: React.FC<RoomListProps> = ({ games, onJoin }) => {
-  log('Rendering RoomList with games:', games);
+const STATUS = { waiting: 'Waiting', playing: 'In progress', finished: 'Finished' };
 
-  const formatTime = (dateString: string) => {
-    const date = new Date(dateString);
-    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  };
+const formatTime = (seconds: number) =>
+  new Date(seconds * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
-  return (
-    <div className={styles.roomGrid}>
-      {games.map((game) => (
-        <div 
-          key={game.id} 
-          className={styles.roomCard}
-          onClick={() => {
-            log('Joining game:', game.id);
-            onJoin(game.id);
-          }}
-        >
+function label(game: GameSummary, userId: string | null) {
+  if (game.status === 'finished') return 'View';
+  if (game.players.some((p) => p.id === userId)) return 'Return';
+  if (game.status === 'playing') return 'Watch';
+  return game.players.length >= game.max_players ? 'Full' : 'Join game';
+}
+
+const RoomList: React.FC<RoomListProps> = ({ games, userId, onOpen }) => (
+  <div className={styles.roomGrid}>
+    {games.map((game) => {
+      const action = label(game, userId);
+      return (
+        <div key={game.id} className={styles.roomCard}>
           <div className={styles.roomHeader}>
-            <h3 className={styles.roomName}>{game.name || `Game ${game.id.slice(0, 6)}`}</h3>
-            <span className={styles.roomTime}>{formatTime(game.createdAt)}</span>
+            <h3 className={styles.roomName}>{game.name}</h3>
+            <span className={styles.roomTime}>{formatTime(game.created_at)}</span>
           </div>
-          
+
           <div className={styles.roomMeta}>
             <span className={styles.playerCount}>
-              {game.players.length}/{game.maxPlayers} players
+              {STATUS[game.status]} · {game.players.length}/{game.max_players} players
             </span>
             <div className={styles.progressBar}>
-              <div 
+              <div
                 className={styles.progressFill}
-                style={{ width: `${(game.players.length / game.maxPlayers) * 100}%` }}
+                style={{ width: `${(game.players.length / game.max_players) * 100}%` }}
               ></div>
             </div>
           </div>
@@ -68,32 +46,22 @@ const RoomList: React.FC<RoomListProps> = ({ games, onJoin }) => {
           <ul className={styles.playerList}>
             {game.players.map((player) => (
               <li key={player.id} className={styles.playerItem}>
-                <span className={styles.playerName}>
-                  {player.name}
-                  {player.id.startsWith('ai_') && ' 🤖'}
-                </span>
-                <span className={player.ready ? styles.ready : styles.waiting}>
-                  {player.ready ? 'Ready ✓' : 'Waiting...'}
-                </span>
+                <span className={styles.playerName}>{player.name}</span>
               </li>
             ))}
           </ul>
 
           <button
             className={styles.joinButton}
-            onClick={(e) => {
-              e.stopPropagation();
-              log('Button clicked, joining game:', game.id);
-              onJoin(game.id);
-            }}
-            disabled={game.players.length >= game.maxPlayers}
+            onClick={() => onOpen(game.id)}
+            disabled={action === 'Full'}
           >
-            {game.players.length >= game.maxPlayers ? 'Full' : 'Join Game'}
+            {action}
           </button>
         </div>
-      ))}
-    </div>
-  );
-};
+      );
+    })}
+  </div>
+);
 
 export default RoomList;
