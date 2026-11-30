@@ -2,6 +2,7 @@
 import { createSlice, PayloadAction, createAsyncThunk } from '@reduxjs/toolkit';
 import { authApi } from './api/authApi';
 import { verifyToken } from './authUtils';
+import { loadSession } from './session';
 
 interface AuthState {
   token: string | null;
@@ -13,15 +14,16 @@ interface AuthState {
   guestExpiresAt: number | null; // Track guest session expiry
 }
 
+const saved = loadSession();
+
 const initialState: AuthState = {
-  token: null,
-  isGuest: false,
-  userId: null,
-  status: 'idle',
+  token: saved?.token ?? null,
+  isGuest: saved?.isGuest ?? false,
+  userId: saved?.userId ?? null,
+  status: saved ? 'succeeded' : 'idle',
   error: null,
   guestExpiresAt: null, // Track guest session expiry
-  username: null
-
+  username: saved?.username ?? null
 };
 
 // Token verification utility
@@ -62,6 +64,7 @@ const authSlice = createSlice({
       state.token = null;
       state.isGuest = false;
       state.userId = null;
+      state.username = null;
       state.status = 'idle';
       state.error = null;
     },
@@ -92,6 +95,7 @@ const authSlice = createSlice({
         state.token = payload.access_token;
         state.isGuest = true;
         state.userId = payload.user_id;
+        state.username = payload.username;
         state.guestExpiresAt = Date.now() + (payload.expires_in * 1000);
         state.status = 'succeeded';
         }

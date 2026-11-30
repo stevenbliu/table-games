@@ -1,6 +1,5 @@
 import React from "react";
 import { useChatManager } from "../hooks/useChatManager";
-import { useChatRoom } from "../hooks/useChatRoom";
 import { useChatNamespace } from "../hooks/useChatNamespace";
 import { useSelector } from "react-redux";
 
@@ -20,7 +19,6 @@ const ChatRoom = () => {
   // );
   const roomId = "lobby";
 
-  useChatRoom(userId!, username!);
   useChatNamespace(roomId, userId!, username!);
   // const currentMessages = messagesByContext[roomId] ?? [];
 

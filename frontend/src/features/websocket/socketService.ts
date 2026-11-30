@@ -43,7 +43,6 @@ export class SocketService {
       forceNew: true,
       // upgrade: false,
       auth: { token: token, username: username, user_id: user_id },
-      query: { token },
       // autoConnect: false,
       reconnectionAttempts: 3,
       reconnectionDelay: 1000,
@@ -51,7 +50,7 @@ export class SocketService {
     });
 
     this.mainSocket?.on("connect", () => {
-      console.log("Connected to main socket successfully:", token, username, user_id)
+      console.log("Connected to main socket")
     });
 
     // console.log('Main Socket', this.mainSocket);
@@ -129,7 +128,6 @@ export class SocketService {
         username: this.username,
         user_id: this.user_id,
       },
-      query: { token: this.token },
       // autoConnect: false,
       reconnectionAttempts: 3,
       reconnectionDelay: 1000,

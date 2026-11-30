@@ -1,36 +1,45 @@
 # auth/routes.py
-from fastapi import APIRouter, HTTPException, Depends
+import secrets
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.security import OAuth2PasswordBearer
-from .service import create_access_token, verify_token, generate_guest_id
-from slowapi import Limiter
-from slowapi.util import get_remote_address
+from pydantic import BaseModel, Field
+
+from .service import (
+    ACCESS_TOKEN_EXPIRE,
+    create_access_token,
+    generate_guest_id,
+    verify_token,
+)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="auth/login")
 
-limiter = Limiter(key_func=get_remote_address)
-import logging
+
+class GuestRequest(BaseModel):
+    username: Optional[str] = Field(default=None, max_length=60)
 
 
-# @router.post("/auth/guest")
-# @limiter.limit("5/minute")
+def clean_name(name: Optional[str]) -> str:
+    """Collapse whitespace, drop control characters, cap the length."""
+    printable = "".join(c for c in name or "" if c.isprintable())
+    cleaned = " ".join(printable.split())[:20].strip()
+    return cleaned or f"Guest {secrets.randbelow(9000) + 1000}"
+
+
 @router.post("/guest")
-async def create_guest_session():
+async def create_guest_session(data: Optional[GuestRequest] = None):
     """Create a temporary guest account"""
-
-    try:
-        user_id = "guest_" + generate_guest_id()
-        token = create_access_token(user_id, is_guest=True)
-        logging.info("Guest session created successfully")
-        return {
-            "access_token": token,
-            "token_type": "bearer",  # Standard OAuth2 response
-            "user_id": user_id,
-        }
-    except Exception as e:
-        raise HTTPException(
-            status_code=500, detail=f"Guest session creation failed: {str(e)}"
-        )
+    user_id = "guest_" + generate_guest_id()
+    username = clean_name(data.username if data else None)
+    return {
+        "access_token": create_access_token(user_id, username, is_guest=True),
+        "token_type": "bearer",
+        "user_id": user_id,
+        "username": username,
+        "expires_in": int(ACCESS_TOKEN_EXPIRE.total_seconds()),
+    }
 
 
 @router.get("/")
@@ -38,50 +47,28 @@ async def auth_test():
     return {"status": "Auth Service is running."}
 
 
-def valid_credentials(username, password):
-    return True
-
-
-def get_user_id(username):
-    return "user_1"
-
-
-def get_username(user_id):
-    return "user_1"
-
-
 @router.post("/login")
-async def login(username: str, password: str):
-    """Regular user login (simplified example)"""
-    # Add your actual user authentication logic here
-    if not valid_credentials(username, password):
-        raise HTTPException(status_code=401, detail="Invalid credentials")
-
-    user_id = get_user_id(username)  # Your DB lookup
-    token = create_access_token(user_id)
-    return {"access_token": token}
+async def login():
+    """There is no account storage yet, so no password can be checked."""
+    raise HTTPException(status_code=501, detail="Accounts aren't available yet")
 
 
 async def get_current_user(token: str = Depends(oauth2_scheme)):
     """Dependency to get current user from JWT"""
-    try:
-        payload = verify_token(token)
-        if not payload:
-            raise HTTPException(
-                status_code=401,
-                detail="Invalid token",
-                headers={"WWW-Authenticate": "Bearer"},
-            )
-
-        return {"id": payload["sub"], "is_guest": payload.get("is_guest", False)}
-    except HTTPException:
-        raise
-    except Exception as e:
+    payload = verify_token(token)
+    if not payload:
         raise HTTPException(
-            status_code=401, detail=f"Token verification failed: {str(e)}"
+            status_code=401,
+            detail="Invalid token",
+            headers={"WWW-Authenticate": "Bearer"},
         )
+    return {
+        "id": payload["sub"],
+        "username": payload.get("name") or "Guest",
+        "is_guest": payload.get("is_guest", False),
+    }
 
 
-@router.get("/protected")
-async def protected_route(user=Depends(get_current_user)):
-    return {"message": "Hello!", "user": user}
+@router.get("/me")
+async def me(user=Depends(get_current_user)):
+    return user

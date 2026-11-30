@@ -36,11 +36,12 @@ export const authApi = createApi({
       user_id: string;
       expires_in: number;
       username: string;
-    }, void>({
-      query: () => ({
+    }, { username?: string } | void>({
+      query: (body) => ({
         url: '/guest',
         method: 'POST',
-        headers: { 'X-Guest-Request': 'true' }
+        headers: { 'X-Guest-Request': 'true' },
+        body: body ?? {}
       })
     }),
 

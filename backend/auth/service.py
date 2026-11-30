@@ -1,55 +1,57 @@
-from datetime import datetime, timedelta
-from jose import jwt, JWTError
+import logging
+import os
+import secrets
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, Optional
 from uuid import uuid4
-from fastapi import HTTPException, status, Depends
-from fastapi.security import OAuth2PasswordBearer
-from typing import Optional, Dict
 
-# Configuration
-SECRET_KEY = "your-secret-key"  # Use env var in production
+import jwt
+
+logger = logging.getLogger(__name__)
+
+# Set JWT_SECRET in production so logins survive a restart. Without it a random
+# key is generated, so tokens can never be forged with a known default.
+SECRET_KEY = os.environ.get("JWT_SECRET") or ""
+if not SECRET_KEY:
+    SECRET_KEY = secrets.token_urlsafe(48)
+    logger.warning("JWT_SECRET is not set: logins will reset when the server restarts")
+
 ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = 30
-# GUEST_PREFIX = "guest_"
-
-# OAuth2 scheme for token dependency
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="auth/login")
+ACCESS_TOKEN_EXPIRE = timedelta(hours=24)
 
 
-def create_access_token(user_id: str, is_guest: bool = False) -> str:
-    """Generate JWT token"""
-    expires_delta = timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
-    expire = datetime.utcnow() + expires_delta
+def create_access_token(user_id: str, username: str, is_guest: bool = False) -> str:
+    return jwt.encode(
+        {
+            "sub": user_id,
+            "name": username,
+            "exp": datetime.now(timezone.utc) + ACCESS_TOKEN_EXPIRE,
+            "is_guest": is_guest,
+            "jti": str(uuid4()),
+        },
+        SECRET_KEY,
+        algorithm=ALGORITHM,
+    )
 
-    to_encode = {
-        "sub": user_id,
-        "exp": expire,
-        "is_guest": is_guest,
-        "jti": str(uuid4()),  # Unique token identifier
-    }
-    return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
 
-
-def verify_token(token: str) -> Optional[Dict]:
-    """Verify JWT token"""
+def verify_token(token: Any) -> Optional[Dict]:
+    """Return the token's claims, or None if it is missing, forged or expired."""
+    if not isinstance(token, str):
+        return None
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        return payload if payload.get("sub") else None
-    except JWTError:
+    except jwt.PyJWTError:
         return None
+    return payload if payload.get("sub") else None
+
+
+def user_from_auth(auth: Any) -> Optional[Dict[str, str]]:
+    """Identify a socket from its auth payload. Only the signed token is trusted."""
+    payload = verify_token(auth.get("token")) if isinstance(auth, dict) else None
+    if not payload:
+        return None
+    return {"user_id": payload["sub"], "username": payload.get("name") or "Guest"}
 
 
 def generate_guest_id() -> str:
-    """Generate unique guest ID"""
     return str(uuid4())
-
-
-async def get_current_user(token: str = Depends(oauth2_scheme)):
-    """Dependency to get current user from token"""
-    payload = verify_token(token)
-    if not payload:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid authentication credentials",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    return {"id": payload["sub"], "is_guest": payload.get("is_guest", False)}

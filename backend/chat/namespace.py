@@ -6,6 +6,7 @@ import asyncio
 
 # from prometheus_client import generate_latest, Counter, Gauge, Histogram
 
+from backend.auth.service import user_from_auth
 from backend.MockManagers import MockSessionManager, MockConnectionManager
 from backend.chat.service import chat_rooms
 from backend.chat.decorators import validate_payload
@@ -50,21 +51,16 @@ class ChatNamespace(AsyncNamespace):
         self._max_history_per_room = 1000
 
     async def on_connect(self, sid, environ, auth):
-        logging.info(f"[CHAT NAMEPSACE] CONNECT: sid={sid}, auth={auth}")
+        # Identity comes from the signed token, never from what the client claims.
+        user = user_from_auth(auth)
+        if not user:
+            raise ConnectionRefusedError("Unauthorized")
+        logging.info(f"[CHAT NAMEPSACE] CONNECT: sid={sid}")
         active_ws_connections.labels(namespace="/chat").inc()
 
-        # if not auth or "token" not in auth or "username" not in auth:
-        #     logging.info("[CHAT] No Auth provided")
-        #     raise ConnectionRefusedError(
-        #         f"Missing token or username: Auth contains:{auth}"
-        #     )
-        #     return False
-
-        # Get
         token = auth["token"]
-        username = auth["username"]
-        user_id = auth["user_id"]
-        # need auths
+        username = user["username"]
+        user_id = user["user_id"]
 
         # Store session with sid as user_id and username from client
         await self.sm.create_session(sid, token)

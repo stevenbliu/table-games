@@ -1,36 +1,29 @@
 import sys
-import os
 import logging
 import asyncio
 from pathlib import Path
 from collections import defaultdict
-from datetime import datetime
-from functools import wraps
 
 import uvicorn
 import socketio
 from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 
 from prometheus_fastapi_instrumentator import Instrumentator
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
+from dotenv import load_dotenv
+
+load_dotenv()  # before backend imports, which read JWT_SECRET
+
 from backend.auth.routes import router as auth_router
 from backend.game.routes import router as game_router
 from backend.chat.routes import router as chat_router
-from backend.auth.models import *
-from backend.auth.service import verify_token
+from backend.auth.service import user_from_auth
 from backend.MockManagers import MockSessionManager, MockConnectionManager
 from backend.chat.namespace import ChatNamespace
 from backend.game.namespace import GameNamespace
-
-from dotenv import load_dotenv
-
-load_dotenv()
-
-DEV = os.environ.get("DEV")
 
 # -----------------------------
 # Logging
@@ -92,11 +85,7 @@ chat_namespace = ChatNamespace(
     session_manager=session_manager,
     connection_manager=connection_manager,
 )
-game_namespace = GameNamespace(
-    namespace="/game",
-    session_manager=session_manager,
-    connection_manager=connection_manager,
-)
+game_namespace = GameNamespace("/game")
 sio.register_namespace(chat_namespace)
 sio.register_namespace(game_namespace)
 
@@ -111,82 +100,42 @@ app.mount("/socket.io", socketio.ASGIApp(sio, socketio_path="socket.io"))
 # -----------------------------
 # WebSocket events
 # -----------------------------
-TEST_MODE = True
-
-
-def with_auth(handler):
-    @wraps(handler)
-    async def wrapper(sid, environ, auth):
-        try:
-            print("stuff")
-            validated_auth = AuthPayload(**auth)
-            if TEST_MODE and auth.get("token") == "test-token":
-                await sio.save_session(sid, {"user_id": "test-user-id"})
-                return await handler(sid, environ, validated_auth)
-            if not auth or "token" not in auth:
-                raise ConnectionRefusedError("Missing token")
-            payload = verify_token(validated_auth.token)
-            user_id = payload.get("sub")
-            await sio.save_session(sid, {"user_id": user_id})
-            return await handler(sid, environ, validated_auth)
-        except Exception as e:
-            raise ConnectionRefusedError("Auth failed")
-
-    return wrapper
-
-
 subscriptions = defaultdict(set)
 
 
 @sio.event
-# @with_auth
-async def connect(sid, environ, auth: AuthPayload):
-    print("auth payload:", auth)
-    if not auth:
-        print("no auth provided")
+async def connect(sid, environ, auth=None):
+    user = user_from_auth(auth)
+    if not user:
         return False
-
-    auth = AuthPayload(**auth)
-    token = auth.token
-    username = auth.username or "anonymous"
-    user_id = auth.user_id
-    session_data = {
-        "user_id": user_id,
-        "username": username,
-        "authenticated": True,
-        "token": token,
-    }
     await asyncio.gather(
-        sio.save_session(sid, session_data),
-        session_manager.create_session(sid, token),
+        sio.save_session(sid, {**user, "authenticated": True}),
+        session_manager.create_session(sid, auth["token"]),
         connection_manager.add_connection(sid=sid),
     )
-    await sio.emit("root_test", {"data": "Connected", "sid": sid}, to=sid)
     return True
 
 
 @sio.event
 async def disconnect(sid):
+    for sids in subscriptions.values():
+        sids.discard(sid)
     await session_manager.delete_session(sid)
     await connection_manager.remove_connection(sid)
 
 
 @sio.event
 async def subscribe(sid, data):
-    payload = SubscribePayload(**data)
-    subscriptions[payload.event].add(sid)
-    return {"success": True, "event": payload.event, "sid": sid}
+    event = data.get("event") if isinstance(data, dict) else None
+    if not isinstance(event, str) or not event:
+        return {"success": False, "reason": "Invalid event"}
+    subscriptions[event].add(sid)
+    return {"success": True, "event": event, "sid": sid}
 
 
 @sio.on("*")
-async def catch_all(event, sid, data):
-    await connection_manager.send_to_room(event, data)
-    return {
-        "success": False,
-        "error": f"No handler for event: {event}",
-        "timestamp": datetime.now().isoformat(),
-        "from": "ROOT EVENTS trigger",
-    }
+async def unknown_event(event, sid, data=None):
+    return {"success": False, "error": f"No handler for event: {event}"}
 
 
 # -----------------------------
@@ -235,32 +184,27 @@ async def custom_metrics():
 app.include_router(metrics_router, prefix="")
 
 
-if DEV:
-    frontend_dist_path = Path(__file__).parent.parent / "frontend" / "dist"
-
-else:
-
-    project_root = Path(__file__).resolve().parent.parent
-    frontend_dist_path = project_root / "frontend" / "dist"  # DEPLOYMENT ON RENDER
-    print("WORKDIR CONTENTS:", os.listdir("/opt/render/project/src"))
-
-print("dist path:", frontend_dist_path)
-app.mount("/", StaticFiles(directory=frontend_dist_path, html=True), name="frontend")
+project_root = Path(__file__).resolve().parent.parent
+frontend_dist_path = project_root / "frontend" / "dist"
 
 
-# Catch-all route for SPA routing (React Router)
-@app.get("/{full_path:path}")
+# Catch-all route for the React app. It serves a built file when one matches;
+# otherwise index.html, so reloading or sharing a page like /lobby works.
+@app.get("/{full_path:path}", include_in_schema=False)
 async def serve_spa(full_path: str):
-    # Check if file exists first
-    requested_file = frontend_dist_path / full_path
-    if requested_file.exists() and requested_file.is_file():
+    requested_file = (frontend_dist_path / full_path).resolve()
+    if requested_file.is_relative_to(frontend_dist_path) and requested_file.is_file():
         return FileResponse(requested_file)
-    # Otherwise return index.html for SPA routing
-    return FileResponse(frontend_dist_path / "index.html")
+    if full_path.startswith("assets/"):
+        # A missing script must not come back as HTML.
+        return Response(status_code=404)
+    return FileResponse(
+        frontend_dist_path / "index.html", headers={"Cache-Control": "no-cache"}
+    )
 
 
 # -----------------------------
 # Run server
 # -----------------------------
 if __name__ == "__main__":
-    uvicorn.run("main:backend", host="0.0.0.0", port=8000, reload=True, ws="websockets")
+    uvicorn.run("backend.main:app", host="0.0.0.0", port=8000, ws="websockets")

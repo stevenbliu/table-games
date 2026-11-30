@@ -119,3 +119,34 @@
     min-width: 60px;
   }
 }
+
+/* Create game */
+.createForm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.createForm input,
+.createForm select,
+.createForm button {
+  padding: 0.6rem 0.9rem;
+  border-radius: 6px;
+  border: 1px solid rgba(33, 150, 243, 0.5);
+  background: rgba(10, 14, 30, 0.8);
+  color: white;
+}
+
+.createForm input {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.createForm button {
+  background: #1769c0;
+  cursor: pointer;
+}
+
+.createForm button:disabled {
+  opacity: 0.6;
+}

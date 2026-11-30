@@ -1,91 +1,53 @@
 // features/auth/components/LoginForm/GuestLogin.tsx
+import { useState, type FormEvent } from 'react';
 import { useLoginAsGuestMutation } from '../../api/authApi';
 import Button from '../../../../shared/ui/Button/Button';
 import styles from './styles.module.css';
 
-import { setCredentials } from '../../authSlice';
-import { useDispatch } from 'react-redux';
+export function GuestLogin({ onLogin }: { onLogin: () => void }) {
+  const [loginAsGuest, { isLoading, isError }] = useLoginAsGuestMutation();
+  const [name, setName] = useState('');
 
-
-interface GuestLoginProps {
-  onLogin: () => void;
-  onSwitchToCredentials: () => void;
-  onSwitchToRegistration: () => void; // New prop
-  onSwitchToSocial: () => void;
-}
-
-export function GuestLogin({ 
-  onLogin, 
-  onSwitchToCredentials,
-  onSwitchToRegistration,
-  onSwitchToSocial 
-}: GuestLoginProps) {
-  const [loginAsGuest, { isLoading }] = useLoginAsGuestMutation();
-  const dispatch = useDispatch();
-
-  const handleGuestLogin = async () => {
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
     try {
-      const response = await loginAsGuest().unwrap();
-      console.log('Guest login successful:', response);
-
-      if (response.access_token && response.user_id) {
-        console.log(`Setting credentials...  with response:`, response);
-        dispatch(
-          setCredentials({
-            token: response.access_token,
-            isGuest: true,
-            userId: response.user_id,
-            username: 'temp user'
-          })
-        );
-      }
+      await loginAsGuest({ username: name }).unwrap();
       onLogin();
     } catch (error) {
       console.error('Guest login failed:', error);
-      // Consider adding error toast/notification
     }
   };
 
   return (
-    <div className={styles.guestLogin}>
-      <h2 className={styles.title}>Welcome!</h2>
-      
-      <Button 
-        onClick={handleGuestLogin}
-        className={styles.guestLoginButton}
-        disabled={isLoading}
-        // fullWidth
-      >
+    <form className={styles.guestLogin} onSubmit={handleSubmit}>
+      <label htmlFor="guest-name" style={{ color: '#333' }}>Your name</label>
+      <input
+        id="guest-name"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        maxLength={20}
+        placeholder="Leave blank for a random one"
+        autoComplete="nickname"
+        autoFocus
+        style={{
+          width: '100%',
+          margin: '6px 0 14px',
+          padding: '10px 12px',
+          border: '1px solid #bbb',
+          borderRadius: 6,
+          color: '#222',
+          background: '#fff',
+        }}
+      />
+      <Button className={styles.guestLoginButton} disabled={isLoading}>
         {isLoading ? 'Loading...' : 'Play as Guest'}
       </Button>
-
-      <div className={styles.divider}>
-        <span>or</span>
-      </div>
-
-      <div className={styles.loginOptions}>
-        <button 
-          onClick={onSwitchToCredentials}
-          className={styles.textButton}
-        >
-          Sign in with Email
-        </button>
-        
-        <button 
-          onClick={onSwitchToRegistration}
-          className={styles.textButton}
-        >
-          Create Account
-        </button>
-        
-        <button 
-          onClick={onSwitchToSocial}
-          className={styles.textButton}
-        >
-          Continue with Social
-        </button>
-      </div>
-    </div>
+      {isError && (
+        <p role="alert" style={{ color: '#b3261e', marginTop: 10 }}>
+          Couldn't reach the server. Try again.
+        </p>
+      )}
+    </form>
   );
 }
 
