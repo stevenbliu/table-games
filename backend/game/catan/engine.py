@@ -29,7 +29,7 @@ HAND_LIMIT = 7
 WIN_POINTS = 10
 MIN_PLAYERS, MAX_PLAYERS = 2, 4
 COLORS = ["#e5484d", "#3e8ef7", "#f4f1ea", "#9b4fd8"]
-LOG_LIMIT = 60
+LOG_LIMIT = 120
 
 
 class RuleError(Exception):
@@ -101,8 +101,9 @@ class Game:
         self.largest_army: Optional[int] = None
         self.winner: Optional[int] = None
         self.turn = 1
-        self.log: List[str] = []
-        self._say("The game begins. Place your first settlements.")
+        self.log: List[dict] = []
+        self.log_count = 0
+        self._note("started")
 
     # ------------------------------------------------------------------ public
 
@@ -208,14 +209,41 @@ class Game:
             "largestArmy": self.largest_army,
             "winner": self.winner,
             "costs": COSTS,
-            "log": list(self.log),
+            "log": [self._event_for(e, me) for e in self.log],
         }
 
     # ----------------------------------------------------------------- helpers
 
-    def _say(self, text: str) -> None:
-        self.log.append(text)
+    def _note(
+        self,
+        kind: str,
+        seat: Optional[int] = None,
+        secret: Optional[dict] = None,
+        knows: Optional[List[int]] = None,
+        **details: Any,
+    ) -> None:
+        """Record what happened. Everyone sees it, except that `secret` is only
+        shown to the seats in `knows`. Turn 0 is the setup."""
+        self.log_count += 1
+        self.log.append(
+            {
+                "n": self.log_count,
+                "turn": 0 if self.phase == "setup" else self.turn,
+                "current": self.current,
+                "kind": kind,
+                "seat": seat,
+                **details,
+                "_secret": secret,
+                "_knows": knows or [],
+            }
+        )
         del self.log[:-LOG_LIMIT]
+
+    def _event_for(self, event: dict, seat: Optional[int]) -> dict:
+        shown = {k: copy.deepcopy(v) for k, v in event.items() if k[0] != "_"}
+        if event["_secret"] and seat in event["_knows"]:
+            shown.update(event["_secret"])
+        return shown
 
     def _name(self, seat: int) -> str:
         return self.players[seat]["name"]
@@ -370,6 +398,7 @@ class Game:
         self._no_free_roads()
         if not self._open_vertex(vertex):
             raise RuleError("Too close to another settlement")
+        payouts = []
         if self.phase == "setup":
             second = any(b["owner"] == seat for b in self.buildings.values())
             self.setup_vertex = vertex
@@ -377,7 +406,7 @@ class Game:
                 for t in TOPOLOGY.vertex_tiles[vertex]:
                     terrain = self.board["tiles"][t]["terrain"]
                     if terrain != "desert":
-                        self._gain(seat, terrain, 1)
+                        payouts.append(self._pay_out(seat, terrain, 1, t, vertex))
         else:
             if self._pieces_left(seat, "settlement") <= 0:
                 raise RuleError("You have no settlements left")
@@ -385,7 +414,7 @@ class Game:
                 raise RuleError("It must connect to your roads")
             self._pay(seat, COSTS["settlement"])
         self.buildings[vertex] = {"owner": seat, "kind": "settlement"}
-        self._say(f"{self._name(seat)} built a settlement")
+        self._note("built", seat, piece="settlement", payouts=payouts)
 
     def _city(self, seat: int, action: dict) -> None:
         self._need_turn(seat, "main")
@@ -397,7 +426,7 @@ class Game:
             raise RuleError("You have no cities left")
         self._pay(seat, COSTS["city"])
         self.buildings[vertex] = {"owner": seat, "kind": "city"}
-        self._say(f"{self._name(seat)} built a city")
+        self._note("built", seat, piece="city", payouts=[])
 
     def _road(self, seat: int, action: dict) -> None:
         self._need_turn(seat, "setup", "main")
@@ -410,7 +439,7 @@ class Game:
             if self.setup_vertex not in TOPOLOGY.edges[edge]:
                 raise RuleError("Place it next to your new settlement")
             self.roads[edge] = seat
-            self._say(f"{self._name(seat)} built a road")
+            self._note("built", seat, piece="road", payouts=[])
             self._advance_setup()
             return
         if self._pieces_left(seat, "road") <= 0:
@@ -424,7 +453,7 @@ class Game:
         self.roads[edge] = seat
         if self.free_roads and not self._road_spots(seat):
             self.free_roads = 0
-        self._say(f"{self._name(seat)} built a road")
+        self._note("built", seat, piece="road", payouts=[])
 
     def _advance_setup(self) -> None:
         self.setup_vertex = None
@@ -434,7 +463,7 @@ class Game:
         else:
             self.current = next(i for i, p in enumerate(self.players) if p["active"])
             self.phase = "roll"
-            self._say(f"{self._name(self.current)} rolls first")
+            self._note("first", self.current)
 
     # ------------------------------------------------------------ dice & robber
 
@@ -442,11 +471,13 @@ class Game:
         self._need_turn(seat, "roll")
         self.dice = [self.rng.randint(1, 6), self.rng.randint(1, 6)]
         total = sum(self.dice)
-        self._say(f"{self._name(seat)} rolled {total}")
         if total != 7:
             self.phase = "main"
-            self._produce(total)
+            self._note("rolled", seat, dice=list(self.dice), **self._produce(total))
             return
+        self._note(
+            "rolled", seat, dice=list(self.dice), payouts=[], short=[], blocked=None
+        )
         self.resume = "main"
         self.discards = {
             i: sum(p["hand"].values()) // 2
@@ -455,30 +486,48 @@ class Game:
         }
         self.phase = "discard" if self.discards else "robber"
 
-    def _produce(self, total: int) -> None:
-        due: Dict[str, Dict[int, int]] = {}
+    def _pay_out(
+        self, seat: int, resource: str, n: int, tile: int, vertex: int
+    ) -> dict:
+        return {
+            "seat": seat,
+            "resource": resource,
+            "n": self._gain(seat, resource, n),
+            "tile": tile,
+            "vertex": vertex,
+        }
+
+    def _produce(self, total: int) -> dict:
+        """Pay for a roll. Returns what each building earned, the resources the
+        bank was too short to pay, and the tile the robber kept from paying."""
+        due: Dict[str, List[tuple]] = {}
+        blocked = None
         for tile in self.board["tiles"]:
-            if tile["token"] != total or tile["id"] == self.robber:
+            if tile["token"] != total:
                 continue
             for v in TOPOLOGY.tile_vertices[tile["id"]]:
                 b = self.buildings.get(v)
-                if b and self.players[b["owner"]]["active"]:
-                    owed = due.setdefault(tile["terrain"], {})
-                    owed[b["owner"]] = owed.get(b["owner"], 0) + (
-                        1 if b["kind"] == "settlement" else 2
-                    )
-        gains: Dict[int, List[str]] = {}
+                if not b or not self.players[b["owner"]]["active"]:
+                    continue
+                if tile["id"] == self.robber:
+                    blocked = tile["id"]
+                    continue
+                n = 1 if b["kind"] == "settlement" else 2
+                due.setdefault(tile["terrain"], []).append(
+                    (b["owner"], n, tile["id"], v)
+                )
+        payouts, short = [], []
         for resource, owed in due.items():
             # A short bank pays nobody, unless only one player is owed.
-            if sum(owed.values()) > self.bank[resource] and len(owed) > 1:
-                self._say(f"The bank is short of {resource}: nobody collects it")
-                continue
-            for owner, n in owed.items():
-                got = self._gain(owner, resource, n)
-                if got:
-                    gains.setdefault(owner, []).append(f"{got} {resource}")
-        for owner in sorted(gains):
-            self._say(f"{self._name(owner)} collected {', '.join(gains[owner])}")
+            if sum(n for _, n, _, _ in owed) > self.bank[resource]:
+                short.append(resource)
+                if len({owner for owner, _, _, _ in owed}) > 1:
+                    continue
+            for owner, n, tile_id, v in owed:
+                paid = self._pay_out(owner, resource, n, tile_id, v)
+                if paid["n"]:
+                    payouts.append(paid)
+        return {"payouts": payouts, "short": short, "blocked": blocked}
 
     def _discard(self, seat: int, action: dict) -> None:
         if self.phase != "discard" or seat not in self.discards:
@@ -489,7 +538,7 @@ class Game:
             raise RuleError(f"Choose exactly {need} resources")
         self._pay(seat, bundle)
         del self.discards[seat]
-        self._say(f"{self._name(seat)} discarded {need}")
+        self._note("discarded", seat, count=need)
         if not self.discards:
             self.phase = "robber"
 
@@ -509,9 +558,16 @@ class Game:
             stolen = self.rng.choice([r for r in RESOURCES for _ in range(hand[r])])
             hand[stolen] -= 1
             self.players[seat]["hand"][stolen] += 1
-            self._say(f"{self._name(seat)} stole from {self._name(victim)}")
+            self._note(
+                "robbed",
+                seat,
+                secret={"resource": stolen},
+                knows=[seat, victim],
+                tile=tile,
+                victim=victim,
+            )
         else:
-            self._say(f"{self._name(seat)} moved the robber")
+            self._note("robbed", seat, tile=tile, victim=None)
 
     # -------------------------------------------------------------------- cards
 
@@ -521,8 +577,9 @@ class Game:
         if not self.deck:
             raise RuleError("No cards left")
         self._pay(seat, COSTS["card"])
-        self.players[seat]["new_cards"].append(self.deck.pop())
-        self._say(f"{self._name(seat)} bought a card")
+        card = self.deck.pop()
+        self.players[seat]["new_cards"].append(card)
+        self._note("bought", seat, secret={"card": card}, knows=[seat])
 
     def _play_card(self, seat: int, action: dict) -> None:
         self._need_turn(seat, "roll", "main")
@@ -538,8 +595,7 @@ class Game:
         player["cards"].remove(card)
         self.card_played = True
         self.offer = None  # hands are about to change
-        self._say(f"{self._name(seat)} played {card}")
-
+        details: dict = {}
         if card == "knight":
             player["knights"] += 1
             self.resume = self.phase
@@ -557,6 +613,7 @@ class Game:
             for pick in picks:
                 if not self._gain(seat, _resource(pick), 1):
                     raise RuleError(f"The bank is out of {pick}")
+            details["resources"] = list(picks)
         elif card == "monopoly":
             resource = _resource(action.get("resource"))
             taken = 0
@@ -565,7 +622,8 @@ class Game:
                     taken += other["hand"][resource]
                     other["hand"][resource] = 0
             player["hand"][resource] += taken
-            self._say(f"{self._name(seat)} took all {resource} ({taken})")
+            details.update(resource=resource, count=taken)
+        self._note("played", seat, card=card, **details)
 
     # ------------------------------------------------------------------ trading
 
@@ -580,7 +638,7 @@ class Game:
             raise RuleError(f"The bank is out of {get}")
         self._pay(seat, {give: rate})
         self._gain(seat, get, 1)
-        self._say(f"{self._name(seat)} traded {rate} {give} for 1 {get}")
+        self._note("bank_trade", seat, give={give: rate}, get={get: 1})
 
     def _offer_trade(self, seat: int, action: dict) -> None:
         self._need_turn(seat, "main")
@@ -593,7 +651,7 @@ class Game:
         if not self._has(seat, give):
             raise RuleError("You don't have that to offer")
         self.offer = {"from": seat, "give": give, "get": get, "declined": []}
-        self._say(f"{self._name(seat)} proposed a trade")
+        self._note("offered", seat, give=dict(give), get=dict(get))
 
     def _accept_trade(self, seat: int, action: dict) -> None:
         offer = self.offer
@@ -617,7 +675,14 @@ class Game:
             mine[r] -= n
             theirs[r] += n
         self.offer = None
-        self._say(f"{self._name(seat)} accepted {self._name(offer['from'])}'s trade")
+        # As the offering player sees it: they gave `give` and got `get`.
+        self._note(
+            "traded",
+            offer["from"],
+            partner=seat,
+            give=dict(offer["give"]),
+            get=dict(offer["get"]),
+        )
 
     def _decline_trade(self, seat: int, action: dict) -> None:
         if not self.offer or seat == self.offer["from"]:
@@ -631,7 +696,7 @@ class Game:
         }
         if others <= set(self.offer["declined"]):
             self.offer = None
-            self._say("Everyone declined the trade")
+            self._note("declined")
 
     def _cancel_trade(self, seat: int, action: dict) -> None:
         if not self.offer or seat != self.offer["from"]:
@@ -666,7 +731,7 @@ class Game:
         player = self.players[seat]
         player["active"] = False
         self._pay(seat, dict(player["hand"]))
-        self._say(f"{player['name']} left the game")
+        self._note("left", seat)
         if self.offer:
             if self.offer["from"] == seat:
                 self.offer = None
@@ -724,7 +789,7 @@ class Game:
         if holder != self.longest_road:
             self.longest_road = holder
             if holder is not None:
-                self._say(f"{self._name(holder)} has the longest road")
+                self._note("award", holder, award="road")
 
         army = self.largest_army
         if army is not None and not self.players[army]["active"]:
@@ -735,7 +800,7 @@ class Game:
         ]
         if contenders:
             army = max(contenders, key=lambda i: self.players[i]["knights"])
-            self._say(f"{self._name(army)} has the largest army")
+            self._note("award", army, award="army")
         self.largest_army = army
 
     def _check_win(self) -> None:
@@ -749,7 +814,7 @@ class Game:
         self.winner = seat
         self.offer = None
         self.discards = {}
-        self._say(f"{self._name(seat)} wins!")
+        self._note("won", seat, points=self.points(seat, include_hidden=True))
 
     _HANDLERS = {
         "settlement": _settlement,

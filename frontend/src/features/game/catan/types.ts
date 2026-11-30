@@ -29,6 +29,39 @@ export interface Legal {
   canPlayCard: boolean;
 }
 
+/** What one building earned from one tile. */
+export interface Payout {
+  seat: number;
+  resource: Resource;
+  n: number;
+  tile: number;
+  vertex: number;
+}
+
+/** Turn 0 is the setup. `n` rises by one with every event in a game. */
+export type GameEvent = { n: number; turn: number; current: number } & (
+  | { kind: 'started' | 'declined'; seat: null }
+  | { kind: 'first' | 'left'; seat: number }
+  | { kind: 'built'; seat: number; piece: 'road' | 'settlement' | 'city'; payouts: Payout[] }
+  | {
+      kind: 'rolled';
+      seat: number;
+      dice: [number, number];
+      payouts: Payout[];
+      short: Resource[];
+      blocked: number | null;
+    }
+  | { kind: 'discarded'; seat: number; count: number }
+  // `resource` and `card` are only sent to those who may know.
+  | { kind: 'robbed'; seat: number; tile: number; victim: number | null; resource?: Resource }
+  | { kind: 'bought'; seat: number; card?: Card }
+  | { kind: 'played'; seat: number; card: Card; resources?: Resource[]; resource?: Resource; count?: number }
+  | { kind: 'bank_trade' | 'offered'; seat: number; give: Bundle; get: Bundle }
+  | { kind: 'traded'; seat: number; partner: number; give: Bundle; get: Bundle }
+  | { kind: 'award'; seat: number; award: 'road' | 'army' }
+  | { kind: 'won'; seat: number; points: number }
+);
+
 export interface GameView {
   phase: Phase;
   turn: number;
@@ -61,7 +94,7 @@ export interface GameView {
   largestArmy: number | null;
   winner: number | null;
   costs: Record<'road' | 'settlement' | 'city' | 'card', Bundle>;
-  log: string[];
+  log: GameEvent[];
 }
 
 export interface TableState extends GameSummary {
