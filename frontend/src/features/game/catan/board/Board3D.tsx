@@ -1,51 +1,96 @@
-import { useEffect } from 'react';
-import { Canvas, useThree } from '@react-three/fiber';
+import { useEffect, useRef } from 'react';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
-import type { OrthographicCamera } from 'three';
-import { typeColorMap, typeEmojiMap } from '../assets/temp_assets';
+import * as THREE from 'three';
 import type { BuildMode, GameView } from '../types';
+import Land from './Land';
+import Ocean from './Ocean';
 import {
   City,
   NumberToken,
-  Point,
-  PortLabel,
+  Port,
   Road,
   RoadSpot,
   Robber,
   Settlement,
-  TerrainIcon,
-  Tile,
   UpgradeSpot,
   VertexSpot,
 } from './pieces';
-
-const UNIT_X = Math.sqrt(3) / 2;
-const TOP = 0.15; // tile surface
-const BOARD_SPAN = 12.4; // world units that must fit across the view
-
-const shift = ([x, y, z]: Point, dz: number): Point => [x, y, z + dz];
+import { reducedMotion, TOP, UNIT_X, type Point } from './space';
 
 interface BoardProps {
   game: GameView;
-  mode: BuildMode;
-  onSettlement: (vertex: number) => void;
-  onCity: (vertex: number) => void;
-  onRoad: (edge: number) => void;
-  onRobber: (tile: number) => void;
+  mode?: BuildMode;
+  /** A slowly turning scene with no controls, for the home and login pages. */
+  showcase?: boolean;
+  onSettlement?: (vertex: number) => void;
+  onCity?: (vertex: number) => void;
+  onRoad?: (edge: number) => void;
+  onRobber?: (tile: number) => void;
 }
 
-/** Keep the whole board in view at any panel size. */
-function FitCamera() {
+const nothing = () => {};
+const VIEW = new THREE.Vector3(0, 13.2, 10.4).normalize();
+
+/** Keep the whole island in view at any panel size. */
+function FitCamera({ showcase }: { showcase: boolean }) {
   const { camera, size } = useThree();
+  const fitted = useRef(false);
   useEffect(() => {
-    const cam = camera as OrthographicCamera;
-    cam.zoom = Math.min(size.width / BOARD_SPAN, size.height / (BOARD_SPAN * 0.82));
+    const cam = camera as THREE.PerspectiveCamera;
+    const half = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
+    const aspect = size.width / size.height;
+    const distance = Math.max(4.55 / half, 5.4 / (half * aspect)) * (showcase ? 1.04 : 1);
+    // On a later resize keep the angle the player has turned to.
+    cam.position.copy(fitted.current ? cam.position : VIEW).setLength(distance);
+    fitted.current = true;
+    cam.lookAt(0, 0, 0);
     cam.updateProjectionMatrix();
-  }, [camera, size]);
+  }, [camera, size, showcase]);
   return null;
 }
 
-export default function Board3D({ game, mode, onSettlement, onCity, onRoad, onRobber }: BoardProps) {
+function Turntable({ children, on }: { children: React.ReactNode; on: boolean }) {
+  const ref = useRef<THREE.Group>(null);
+  useFrame((_, delta) => {
+    if (on && ref.current && !reducedMotion()) ref.current.rotation.y += Math.min(delta, 0.05) * 0.07;
+  });
+  return <group ref={ref}>{children}</group>;
+}
+
+function Lights() {
+  return (
+    <>
+      <hemisphereLight args={['#dff1ff', '#7a6a4a', 1.15]} />
+      <directionalLight
+        position={[-6, 10, 4]}
+        intensity={2.5}
+        color="#fff0d2"
+        castShadow
+        shadow-mapSize={[2048, 2048]}
+        shadow-bias={-0.0006}
+        shadow-normalBias={0.02}
+        shadow-camera-left={-6.5}
+        shadow-camera-right={6.5}
+        shadow-camera-top={6.5}
+        shadow-camera-bottom={-6.5}
+        shadow-camera-near={1}
+        shadow-camera-far={25}
+      />
+      <directionalLight position={[7, 5, -6]} intensity={0.5} color="#9cc7ff" />
+    </>
+  );
+}
+
+export default function Board3D({
+  game,
+  mode = null,
+  showcase = false,
+  onSettlement = nothing,
+  onCity = nothing,
+  onRoad = nothing,
+  onRobber = nothing,
+}: BoardProps) {
   const vertex = (id: number, y = TOP): Point => {
     const v = game.vertices[id];
     return [v.x * UNIT_X, y, v.y * 0.5];
@@ -56,100 +101,88 @@ export default function Board3D({ game, mode, onSettlement, onCity, onRoad, onRo
   };
   const color = (seat: number) => game.players[seat].color;
   const legal = game.me?.legal;
+  const mine = game.me ? color(game.me.seat) : '#ffffff';
+  const robber = tile(game.robber);
+
+  useEffect(() => {
+    // A spot can vanish while hovered; don't leave the pointer cursor behind.
+    document.body.style.cursor = '';
+  }, [mode, game.phase]);
 
   return (
-    <Canvas orthographic camera={{ position: [0, 14, 11], near: 0.1, far: 100 }} dpr={[1, 2]}>
-      <FitCamera />
-      <ambientLight intensity={1.1} />
-      <directionalLight position={[6, 12, 4]} intensity={1.6} />
-      <OrbitControls
-        makeDefault
-        enablePan={false}
-        minPolarAngle={0}
-        maxPolarAngle={Math.PI / 2.6}
-        minZoom={20}
-        maxZoom={140}
-      />
-
-      <mesh position={[0, -0.25, 0]}>
-        <cylinderGeometry args={[5.6, 5.8, 0.2, 48]} />
-        <meshStandardMaterial color="#15456b" />
-      </mesh>
-
-      {game.tiles.map((t) => (
-        <group key={t.id}>
-          <Tile
-            position={tile(t.id)}
-            color={typeColorMap[t.terrain]}
-            selectable={!!legal && String(t.id) in legal.robber}
-            onClick={() => onRobber(t.id)}
-          />
-          {t.token && <NumberToken value={t.token} position={shift(tile(t.id, 0.35), 0.16)} />}
-          {t.terrain !== 'desert' && (
-            <TerrainIcon emoji={typeEmojiMap[t.terrain]} position={shift(tile(t.id, 0.35), -0.5)} />
-          )}
-        </group>
-      ))}
-
-      {game.ports.map((port) => {
-        const [a, b] = game.edges[port.edge].map((v) => vertex(v));
-        const mid: Point = [(a[0] + b[0]) / 2, 0.2, (a[2] + b[2]) / 2];
-        const out = 1 + 0.55 / Math.hypot(mid[0], mid[2]);
-        const label: Point = [mid[0] * out, 0.25, mid[2] * out];
-        return (
-          <group key={port.edge}>
-            {[a, b].map((end, i) => (
-              <Road
-                key={i}
-                start={[(label[0] + end[0]) / 2 - 0.01, -0.1, (label[2] + end[2]) / 2]}
-                end={[end[0], -0.1, end[2]]}
-                color="#8b5a2b"
-              />
-            ))}
-            <PortLabel
-              position={label}
-              text={port.type === 'any' ? '3:1' : '2:1'}
-              emoji={port.type === 'any' ? '❔' : typeEmojiMap[port.type]}
-            />
-          </group>
-        );
-      })}
-
-      <Robber position={[tile(game.robber)[0] + 0.42, TOP, tile(game.robber)[2] - 0.3]} />
-
-      {game.roads.map(({ edge, owner }) => {
-        const [a, b] = game.edges[edge];
-        return <Road key={edge} start={vertex(a, 0.21)} end={vertex(b, 0.21)} color={color(owner)} />;
-      })}
-
-      {game.buildings.map(({ vertex: v, owner, kind }) =>
-        kind === 'city' ? (
-          <City key={v} position={vertex(v)} color={color(owner)} />
-        ) : (
-          <Settlement key={v} position={vertex(v)} color={color(owner)} />
-        )
+    <Canvas
+      shadows
+      camera={{ position: [0, 13.2, 10.4], fov: 32, near: 0.5, far: 80 }}
+      dpr={[1, 1.75]}
+      gl={{ antialias: true, alpha: true }}
+    >
+      <FitCamera showcase={showcase} />
+      <Lights />
+      {!showcase && (
+        <OrbitControls
+          makeDefault
+          enablePan={false}
+          minPolarAngle={0.15}
+          maxPolarAngle={Math.PI / 2.7}
+          minDistance={8}
+          maxDistance={32}
+          enableDamping
+          dampingFactor={0.12}
+        />
       )}
 
-      {mode === 'settlement' &&
-        legal?.settlements.map((v) => (
-          <VertexSpot key={v} position={vertex(v, 0.25)} onClick={() => onSettlement(v)} />
-        ))}
-      {mode === 'city' &&
-        legal?.cities.map((v) => (
-          <UpgradeSpot key={v} position={vertex(v)} onClick={() => onCity(v)} />
-        ))}
-      {mode === 'road' &&
-        legal?.roads.map((e) => {
-          const [a, b] = game.edges[e];
-          return (
-            <RoadSpot
-              key={e}
-              start={vertex(a, 0.24)}
-              end={vertex(b, 0.24)}
-              onClick={() => onRoad(e)}
-            />
-          );
+      <Turntable on={showcase}>
+        <Ocean still={reducedMotion()} />
+        <Land game={game} onRobber={onRobber} />
+
+        {game.tiles.map((t) => {
+          if (!t.token) return null;
+          const [x, , z] = tile(t.id);
+          return <NumberToken key={t.id} value={t.token} position={[x, TOP + 0.04, z + 0.1]} />;
         })}
+
+        {game.ports.map((port) => {
+          const [a, b] = game.edges[port.edge];
+          return <Port key={port.edge} a={vertex(a, 0)} b={vertex(b, 0)} type={port.type} />;
+        })}
+
+        <Robber position={[robber[0], TOP, robber[2] - 0.36]} />
+
+        {game.roads.map(({ edge, owner }) => {
+          const [a, b] = game.edges[edge];
+          return <Road key={edge} start={vertex(a, 0.16)} end={vertex(b, 0.16)} color={color(owner)} />;
+        })}
+
+        {game.buildings.map(({ vertex: v, owner, kind }) =>
+          kind === 'city' ? (
+            <City key={`city-${v}`} position={vertex(v, 0.14)} color={color(owner)} />
+          ) : (
+            <Settlement key={v} position={vertex(v, 0.14)} color={color(owner)} />
+          )
+        )}
+
+        {mode === 'settlement' &&
+          legal?.settlements.map((v) => (
+            <VertexSpot key={v} position={vertex(v)} color={mine} onClick={() => onSettlement(v)} />
+          ))}
+        {mode === 'city' &&
+          legal?.cities.map((v) => (
+            <UpgradeSpot key={v} position={vertex(v)} onClick={() => onCity(v)} />
+          ))}
+        {mode === 'road' &&
+          legal?.roads.map((e) => {
+            const [a, b] = game.edges[e];
+            return (
+              <RoadSpot
+                key={e}
+                start={vertex(a, 0.16)}
+                end={vertex(b, 0.16)}
+                color={mine}
+                onClick={() => onRoad(e)}
+              />
+            );
+          })}
+      </Turntable>
     </Canvas>
   );
 }

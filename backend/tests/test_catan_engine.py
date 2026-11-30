@@ -180,15 +180,15 @@ def test_short_bank_pays_nobody_unless_single_player():
 def test_seven_discards_then_robber_steals():
     g = setup(make())
     clear_hands(g)
-    give(g, 1, fire=5, water=4)
+    give(g, 1, brick=5, wool=4)
     rig(g, 3, 4)
     act(g, 0, "roll")
     assert g.phase == "discard" and g.waiting_on() == [1]
     with pytest.raises(RuleError):
-        act(g, 1, "discard", resources={"fire": 3})
+        act(g, 1, "discard", resources={"brick": 3})
     with pytest.raises(RuleError):
-        act(g, 1, "discard", resources={"aether": 4})
-    act(g, 1, "discard", resources={"fire": 4})
+        act(g, 1, "discard", resources={"ore": 4})
+    act(g, 1, "discard", resources={"brick": 4})
     assert g.phase == "robber"
     tile = next(t for t in range(19) if t != g.robber and g._victims(0, t) == [1])
     with pytest.raises(RuleError, match="steal"):
@@ -208,7 +208,7 @@ def test_build_costs_connection_and_city_upgrade():
     g = main_phase()
     with pytest.raises(RuleError, match="resources"):
         act(g, 0, "road", edge=g._road_spots(0)[0])
-    give(g, 0, fire=1, earth=1)
+    give(g, 0, brick=1, wood=1)
     unconnected = next(
         e for e in range(72) if e not in g.roads and not g._can_road(0, e)
     )
@@ -313,13 +313,13 @@ def test_roads_plenty_monopoly():
     act(g, 0, "road", edge=g._road_spots(0)[0])
     assert g.free_roads == 0
     g.card_played = False
-    act(g, 0, "play_card", card="plenty", resources=["fire", "fire"])
-    assert g.players[0]["hand"]["fire"] == 2
-    give(g, 1, aether=4)
+    act(g, 0, "play_card", card="plenty", resources=["brick", "brick"])
+    assert g.players[0]["hand"]["brick"] == 2
+    give(g, 1, ore=4)
     g.card_played = False
-    act(g, 0, "play_card", card="monopoly", resource="aether")
-    assert g.players[0]["hand"]["aether"] == 4
-    assert g.players[1]["hand"]["aether"] == 0
+    act(g, 0, "play_card", card="monopoly", resource="ore")
+    assert g.players[0]["hand"]["ore"] == 4
+    assert g.players[1]["hand"]["ore"] == 0
     assert g.players[0]["cards"] == []
     conserved(g)
 
@@ -327,10 +327,10 @@ def test_roads_plenty_monopoly():
 def test_failed_plenty_is_rolled_back():
     g = main_phase()
     g.players[0]["cards"] = ["plenty"]
-    give(g, 1, air=BANK_SIZE)
-    with pytest.raises(RuleError, match="out of air"):
-        act(g, 0, "play_card", card="plenty", resources=["fire", "air"])
-    assert g.players[0]["hand"]["fire"] == 0
+    give(g, 1, grain=BANK_SIZE)
+    with pytest.raises(RuleError, match="out of grain"):
+        act(g, 0, "play_card", card="plenty", resources=["brick", "grain"])
+    assert g.players[0]["hand"]["brick"] == 0
     assert g.players[0]["cards"] == ["plenty"] and not g.card_played
     conserved(g)
 
@@ -341,27 +341,27 @@ def test_failed_plenty_is_rolled_back():
 def test_bank_and_port_rates():
     g = main_phase()
     g.buildings = {}
-    assert g._rate(0, "fire") == 4
+    assert g._rate(0, "brick") == 4
     for port in g.board["ports"]:
         v = TOPOLOGY.edges[port["edge"]][0]
         g.buildings = {v: {"owner": 0, "kind": "settlement"}}
         if port["type"] == "any":
-            assert g._rate(0, "fire") == 3
+            assert g._rate(0, "brick") == 3
         else:
             assert g._rate(0, port["type"]) == 2
-        assert g._rate(1, "fire") == 4
+        assert g._rate(1, "brick") == 4
     g.buildings = {}
-    give(g, 0, fire=4)
-    act(g, 0, "bank_trade", give="fire", get="water")
-    assert g.players[0]["hand"] == {**{r: 0 for r in RESOURCES}, "water": 1}
+    give(g, 0, brick=4)
+    act(g, 0, "bank_trade", give="brick", get="wool")
+    assert g.players[0]["hand"] == {**{r: 0 for r in RESOURCES}, "wool": 1}
     conserved(g)
 
 
 def test_player_trade():
     g = main_phase(3)
-    give(g, 0, fire=2)
-    give(g, 1, water=1)
-    terms = {"give": {"fire": 2}, "get": {"water": 1}}
+    give(g, 0, brick=2)
+    give(g, 1, wool=1)
+    terms = {"give": {"brick": 2}, "get": {"wool": 1}}
     act(g, 0, "offer_trade", **terms)
     with pytest.raises(RuleError):
         act(g, 0, "accept_trade", **terms)
@@ -369,18 +369,18 @@ def test_player_trade():
         act(g, 2, "accept_trade", **terms)
     act(g, 2, "decline_trade")
     with pytest.raises(RuleError, match="changed"):
-        act(g, 1, "accept_trade", give={"fire": 3}, get={"water": 1})
+        act(g, 1, "accept_trade", give={"brick": 3}, get={"wool": 1})
     act(g, 1, "accept_trade", **terms)
-    assert g.players[1]["hand"]["fire"] == 2 and g.players[0]["hand"]["water"] == 1
+    assert g.players[1]["hand"]["brick"] == 2 and g.players[0]["hand"]["wool"] == 1
     assert g.offer is None
     conserved(g)
 
 
 def test_offer_fails_when_offered_goods_are_spent():
     g = main_phase()
-    give(g, 0, fire=1, earth=1)
-    give(g, 1, water=1)
-    terms = {"give": {"fire": 1}, "get": {"water": 1}}
+    give(g, 0, brick=1, wood=1)
+    give(g, 1, wool=1)
+    terms = {"give": {"brick": 1}, "get": {"wool": 1}}
     act(g, 0, "offer_trade", **terms)
     act(g, 0, "road", edge=g._road_spots(0)[0])
     with pytest.raises(RuleError, match="no longer"):
@@ -393,9 +393,9 @@ def test_offer_fails_when_offered_goods_are_spent():
 def test_view_hides_other_players():
     g = main_phase()
     g.players[0]["cards"] = ["victory"]
-    give(g, 0, fire=3)
+    give(g, 0, brick=3)
     mine, theirs, guest = g.view("p0"), g.view("p1"), g.view(None)
-    assert mine["me"]["hand"]["fire"] == 3 and mine["players"][0]["points"] == 3
+    assert mine["me"]["hand"]["brick"] == 3 and mine["players"][0]["points"] == 3
     assert theirs["players"][0]["points"] == 2
     assert theirs["players"][0]["handCount"] == 3
     assert "hand" not in theirs["players"][0]
@@ -419,9 +419,9 @@ def test_view_hides_other_players():
         {"type": "road", "edge": "1"},
         {"type": "city", "vertex": 999},
         {"type": "bank_trade", "give": [], "get": {}},
-        {"type": "offer_trade", "give": {"fire": -5}, "get": {"water": 1}},
-        {"type": "offer_trade", "give": {"gold": 1}, "get": {"water": 1}},
-        {"type": "offer_trade", "give": {"fire": 1.5}, "get": {"water": 1}},
+        {"type": "offer_trade", "give": {"brick": -5}, "get": {"wool": 1}},
+        {"type": "offer_trade", "give": {"gold": 1}, "get": {"wool": 1}},
+        {"type": "offer_trade", "give": {"brick": 1.5}, "get": {"wool": 1}},
         {"type": "play_card", "card": []},
         {"type": "play_card", "card": "plenty", "resources": "ab"},
     ],
@@ -452,9 +452,9 @@ def test_win_at_ten_points_on_own_turn():
 
 def test_resign_passes_turn_and_last_player_wins():
     g = main_phase(3)
-    give(g, 0, fire=2)
+    give(g, 0, brick=2)
     act(g, 0, "resign")
-    assert g.current == 1 and g.phase == "roll" and g.bank["fire"] == BANK_SIZE
+    assert g.current == 1 and g.phase == "roll" and g.bank["brick"] == BANK_SIZE
     with pytest.raises(RuleError):
         act(g, 0, "roll")
     act(g, 2, "resign")
@@ -477,7 +477,7 @@ def test_resign_at_any_setup_step(leaver, after):
 def test_resign_while_others_discard():
     g = setup(make(3))
     clear_hands(g)
-    give(g, 1, fire=8)
+    give(g, 1, brick=8)
     rig(g, 3, 4)
     act(g, 0, "roll")
     act(g, 1, "resign")
@@ -514,14 +514,14 @@ def bot_options(g, r, s):
         for c in set(me["cards"]) - {"victory"}:
             if c == "roads" and not g._road_spots(s):
                 continue
-            if c == "plenty" and not (g.bank["fire"] and g.bank["earth"]):
+            if c == "plenty" and not (g.bank["brick"] and g.bank["wood"]):
                 continue
             options.append(
                 {
                     "type": "play_card",
                     "card": c,
-                    "resources": ["fire", "earth"],
-                    "resource": "air",
+                    "resources": ["brick", "wood"],
+                    "resource": "grain",
                 }
             )
     for a in RESOURCES:

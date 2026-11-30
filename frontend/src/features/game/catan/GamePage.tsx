@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAppSelector } from '@/app/hooks';
-import { ChatModal } from '../../chat/ChatModal';
+import ChatPanel from '../ChatPanel';
+import type { ChatEntry } from '../gameSocket';
 import Board3D from './board/Board3D';
-import { typeEmojiMap } from './assets/temp_assets';
+import Dice from './Dice';
+import { PieceIcon, ResourceIcon } from './icons';
 import {
   BundleText,
   CARD_INFO,
@@ -14,14 +16,22 @@ import {
   PlayerList,
   TradeDialog,
 } from './panels';
-import { RESOURCES, type Act, type BuildMode, type Card, type GameView, type TableState } from './types';
+import {
+  RESOURCES,
+  type Act,
+  type BuildMode,
+  type Card,
+  type GameView,
+  type Resource,
+  type TableState,
+} from './types';
 import { useGameTable } from './useGameTable';
 import styles from './catan.module.css';
 
 export default function GamePage() {
   const { gameId = '' } = useParams();
   const token = useAppSelector((state) => state.auth.token)!;
-  const { table, connected, missing, error, send } = useGameTable(gameId, token);
+  const { table, chat, connected, missing, error, send } = useGameTable(gameId, token);
 
   if (missing) {
     return (
@@ -36,22 +46,25 @@ export default function GamePage() {
   return (
     <div className={styles.page}>
       {table.game ? (
-        <Playing table={table} game={table.game} send={send} />
+        <Playing table={table} game={table.game} chat={chat} send={send} />
       ) : (
-        <WaitingRoom table={table} send={send} />
+        <WaitingRoom table={table} chat={chat} send={send} />
       )}
       {!connected && <div className={styles.toast} role="status">Reconnecting...</div>}
       {connected && error && <div className={styles.toast} role="alert">{error}</div>}
-      <div className="fixed bottom-4 right-4 z-50">
-        <ChatModal />
-      </div>
     </div>
   );
 }
 
 type Send = (event: string, data?: Record<string, unknown>) => Promise<boolean>;
 
-function WaitingRoom({ table, send }: { table: TableState; send: Send }) {
+interface TableProps {
+  table: TableState;
+  chat: ChatEntry[];
+  send: Send;
+}
+
+function WaitingRoom({ table, chat, send }: TableProps) {
   const navigate = useNavigate();
   const userId = useAppSelector((state) => state.auth.userId);
   const [copied, setCopied] = useState(false);
@@ -72,15 +85,27 @@ function WaitingRoom({ table, send }: { table: TableState; send: Send }) {
     <div className={styles.waiting}>
       <h2>{table.name}</h2>
       <p className={styles.hint}>
-        {table.players.length}/{table.max_players} players. Share the link to invite friends.
+        {table.players.length}/{table.max_players} players.{' '}
+        {table.private ? 'Private: only people with the link can join.' : 'Anyone in the lobby can join.'}
       </p>
       <ul className={styles.seats}>
         {table.players.map((p) => (
           <li key={p.id}>
-            {p.name}
-            {p.id === userId && ' (you)'}
-            {p.id === table.host_id && ' · host'}
-            {!table.connected.includes(p.id) && ' · away'}
+            <span>
+              {p.name}
+              {p.id === userId && ' (you)'}
+              {p.id === table.host_id && ' · host'}
+              {!table.connected.includes(p.id) && ' · away'}
+            </span>
+            {isHost && p.id !== userId && (
+              <button
+                type="button"
+                aria-label={`Remove ${p.name}`}
+                onClick={() => send('kick', { player_id: p.id })}
+              >
+                ✕
+              </button>
+            )}
           </li>
         ))}
       </ul>
@@ -100,6 +125,11 @@ function WaitingRoom({ table, send }: { table: TableState; send: Send }) {
             {table.players.length < 2 ? 'Waiting for players' : 'Start game'}
           </button>
         )}
+        {isHost && (
+          <button type="button" disabled={full} onClick={() => send('add_bot')}>
+            Add bot
+          </button>
+        )}
         <button type="button" onClick={copyLink}>
           {copied ? 'Copied' : 'Copy link'}
         </button>
@@ -115,6 +145,9 @@ function WaitingRoom({ table, send }: { table: TableState; send: Send }) {
         )}
       </div>
       {seated && !isHost && <p className={styles.hint}>Waiting for the host to start.</p>}
+      <div className={styles.waitingChat}>
+        <ChatPanel messages={chat} onSend={(text) => send('chat', { text })} />
+      </div>
     </div>
   );
 }
@@ -140,7 +173,30 @@ function statusText(game: GameView): string {
   }
 }
 
-function Playing({ table, game, send }: { table: TableState; game: GameView; send: Send }) {
+/** A card for one resource; changes float up from it. */
+function ResourceCard({ resource, count }: { resource: Resource; count: number }) {
+  const before = useRef(count);
+  const [change, setChange] = useState<{ amount: number; key: number } | null>(null);
+  useEffect(() => {
+    const amount = count - before.current;
+    before.current = count;
+    if (amount) setChange((prev) => ({ amount, key: (prev?.key ?? 0) + 1 }));
+  }, [count]);
+  return (
+    <div className={`${styles.card} ${styles[resource]}`} data-empty={count === 0}>
+      <ResourceIcon resource={resource} size={40} />
+      <span>{resource}</span>
+      <b>{count}</b>
+      {change && (
+        <em key={change.key} data-loss={change.amount < 0} aria-hidden="true">
+          {change.amount > 0 ? `+${change.amount}` : `−${-change.amount}`}
+        </em>
+      )}
+    </div>
+  );
+}
+
+function Playing({ table, game, chat, send }: TableProps & { game: GameView }) {
   const navigate = useNavigate();
   const [mode, setMode] = useState<BuildMode>(null);
   const [trading, setTrading] = useState(false);
@@ -148,9 +204,16 @@ function Playing({ table, game, send }: { table: TableState; game: GameView; sen
   const [stealTile, setStealTile] = useState<number | null>(null);
   const [leaving, setLeaving] = useState(false);
   const logRef = useRef<HTMLDivElement>(null);
+  const [tab, setTab] = useState<'log' | 'chat'>('log');
+  // The history can be trimmed, so unread is tracked by time rather than count.
+  const [readAt, setReadAt] = useState(() => Date.now() / 1000);
+  const userId = useAppSelector((state) => state.auth.userId);
+  const lastAt = chat[chat.length - 1]?.at ?? 0;
+  const unread = chat.filter((m) => m.at > readAt && m.user_id !== userId).length;
 
   const me = game.me;
   const myTurn = !!me && game.current === me.seat && game.phase !== 'over';
+  const myColor = me ? game.players[me.seat].color : undefined;
   const main = myTurn && game.phase === 'main' && !game.freeRoads;
   const playing = !!me && game.players[me.seat].active && game.phase !== 'over';
   const act: Act = (action) => send('action', { action });
@@ -165,7 +228,11 @@ function Playing({ table, game, send }: { table: TableState; game: GameView; sen
 
   useEffect(() => {
     logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
-  }, [game.log]);
+  }, [game.log, tab]);
+
+  useEffect(() => {
+    if (tab === 'chat') setReadAt((prev) => Math.max(prev, lastAt));
+  }, [tab, lastAt]);
 
   const forced: BuildMode = !myTurn
     ? null
@@ -195,25 +262,27 @@ function Playing({ table, game, send }: { table: TableState; game: GameView; sen
   const buildButton = (kind: 'road' | 'settlement' | 'city', label: string, spots: number[]) => (
     <button
       type="button"
+      className={styles.build}
       aria-pressed={mode === kind}
       disabled={!main || spots.length === 0}
       title={main && spots.length === 0 ? 'Not enough resources or no valid spot' : undefined}
       onClick={() => setMode(mode === kind ? null : kind)}
     >
-      {label} <small><BundleText bundle={game.costs[kind]} /></small>
+      <PieceIcon kind={kind} color={myColor} />
+      <span>{label}</span>
+      <small><BundleText bundle={game.costs[kind]} /></small>
     </button>
   );
 
   const cards = me ? [...new Set(me.cards)] : [];
+  const winner = game.winner === null ? null : game.players[game.winner];
 
   return (
     <>
       <div className={styles.boardArea}>
         <div className={styles.status} role="status">
           {game.dice && (
-            <b className={styles.dice} aria-label={`Rolled ${game.dice[0] + game.dice[1]}`}>
-              {game.dice[0]} + {game.dice[1]} = {game.dice[0] + game.dice[1]}
-            </b>
+            <Dice values={game.dice} roll={game.turn} />
           )}
           <span>{statusText(game)}</span>
         </div>
@@ -225,6 +294,13 @@ function Playing({ table, game, send }: { table: TableState; game: GameView; sen
           onRoad={(edge) => build({ type: 'road', edge })}
           onRobber={pickTile}
         />
+        {winner && (
+          <div className={styles.banner} style={{ '--seat': winner.color } as CSSProperties}>
+            <PieceIcon kind="city" color={winner.color} size={64} />
+            <strong>{winner.seat === me?.seat ? 'You win!' : `${winner.name} wins!`}</strong>
+            <span>{winner.points} points</span>
+          </div>
+        )}
         <OfferBar game={game} act={act} />
       </div>
 
@@ -234,14 +310,39 @@ function Playing({ table, game, send }: { table: TableState; game: GameView; sen
           connected={table.connected}
           onRemove={(id) => send('remove_absent', { player_id: id })}
         />
-        <div className={styles.log} ref={logRef} aria-label="Game log">
-          {game.log.map((line, i) => (
-            <p key={i}>{line}</p>
-          ))}
+        <div className={styles.tabs} role="tablist">
+          <button type="button" role="tab" aria-selected={tab === 'log'} onClick={() => setTab('log')}>
+            Log
+          </button>
+          <button type="button" role="tab" aria-selected={tab === 'chat'} onClick={() => setTab('chat')}>
+            Chat{unread > 0 && tab !== 'chat' && ` (${unread})`}
+          </button>
         </div>
+        {tab === 'log' ? (
+          <div className={styles.log} ref={logRef} aria-label="Game log">
+            {game.log.map((line, i) => (
+              <p key={i}>{line}</p>
+            ))}
+          </div>
+        ) : (
+          <ChatPanel messages={chat} onSend={(text) => send('chat', { text })} />
+        )}
         <p className={styles.hint}>
-          Bank: {RESOURCES.map((r) => `${typeEmojiMap[r]}${game.bank[r]}`).join(' ')} · 🃏{game.deckCount}
+          Bank:{' '}
+          {RESOURCES.map((r) => (
+            <span key={r} className={styles.bundle}>
+              <ResourceIcon resource={r} size={18} label={r} /> {game.bank[r]}
+            </span>
+          ))}
+          <span className={styles.bundle}>
+            <PieceIcon kind="card" size={18} /> {game.deckCount} cards
+          </span>
         </p>
+        {me && game.phase === 'over' && (
+          <button type="button" className={styles.primary} onClick={() => send('rematch')}>
+            Play again
+          </button>
+        )}
         {playing ? (
           <button type="button" onClick={() => setLeaving(true)}>
             Leave game
@@ -257,17 +358,14 @@ function Playing({ table, game, send }: { table: TableState; game: GameView; sen
         <div className={styles.bar}>
           <div className={styles.hand} aria-label="Your resources">
             {RESOURCES.map((r) => (
-              <span key={r} title={r}>
-                {typeEmojiMap[r]} <b>{me.hand[r]}</b>
-                <span className={styles.srOnly}>{r}</span>
-              </span>
+              <ResourceCard key={r} resource={r} count={me.hand[r]} />
             ))}
           </div>
           {playing && (
             <div className={styles.actions}>
               {myTurn && game.phase === 'roll' && (
                 <button type="button" className={styles.primary} onClick={() => act({ type: 'roll' })}>
-                  🎲 Roll
+                  Roll dice
                 </button>
               )}
               {buildButton('road', 'Road', me.legal.roads)}
@@ -275,13 +373,23 @@ function Playing({ table, game, send }: { table: TableState; game: GameView; sen
               {buildButton('city', 'City', me.legal.cities)}
               <button
                 type="button"
+                className={styles.build}
                 disabled={!main || !me.legal.canBuyCard}
                 onClick={() => act({ type: 'buy_card' })}
               >
-                Card <small><BundleText bundle={game.costs.card} /></small>
+                <PieceIcon kind="card" />
+                <span>Card</span>
+                <small><BundleText bundle={game.costs.card} /></small>
               </button>
-              <button type="button" disabled={!main} onClick={() => setTrading(true)}>
-                Trade
+              <button
+                type="button"
+                className={styles.build}
+                disabled={!main}
+                onClick={() => setTrading(true)}
+              >
+                <PieceIcon kind="trade" />
+                <span>Trade</span>
+                <small>Bank or players</small>
               </button>
               <button
                 type="button"
@@ -303,12 +411,12 @@ function Playing({ table, game, send }: { table: TableState; game: GameView; sen
                   disabled={c === 'victory' || !me.legal.canPlayCard || (c === 'roads' && !main)}
                   onClick={() => playCard(c)}
                 >
-                  🃏 {CARD_INFO[c].name} ×{me.cards.filter((x) => x === c).length}
+                  <PieceIcon kind="card" size={18} color="#ffd873" /> {CARD_INFO[c].name} ×{me.cards.filter((x) => x === c).length}
                 </button>
               ))}
               {me.newCards.map((c, i) => (
                 <button key={`new-${i}`} type="button" disabled title={CARD_INFO[c].text}>
-                  🃏 {CARD_INFO[c].name} (next turn)
+                  <PieceIcon kind="card" size={18} /> {CARD_INFO[c].name} (next turn)
                 </button>
               ))}
             </div>

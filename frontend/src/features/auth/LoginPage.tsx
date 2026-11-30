@@ -3,6 +3,7 @@ import React, { Suspense } from 'react';
 import { useAppSelector } from '../../app/hooks';
 import { selectAuthStatus } from './authSlice';
 import { LoadingSpinner } from '../../shared/ui/LoadingSpinner/LoadingSpinner';
+const Showcase = React.lazy(() => import('../game/catan/Showcase'));
 const LoginForm = React.lazy(() => import('./components/LoginForm/LoginForm'));
 import styles from './components/LoginForm/styles.module.css';
 
@@ -11,8 +12,14 @@ export function LoginPage() {
 
   return (
     <div className={styles.loginContainer}>
+      <div className={styles.scene} aria-hidden="true">
+        <Suspense fallback={null}>
+          <Showcase />
+        </Suspense>
+      </div>
       <div className={styles.loginCard}>
-        <h2 style={{ color: '#222' }}>Welcome to Tabletop Arena</h2>
+        <h1>GameHub</h1>
+        <p>Pick a name and settle the island.</p>
 
         {authStatus === 'loading' && <LoadingSpinner />}
         <Suspense fallback={<LoadingSpinner />}>

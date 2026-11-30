@@ -11,10 +11,10 @@ from typing import Any, Dict, List, Optional
 from backend.game.catan.board import RESOURCES, TOPOLOGY, generate_board
 
 COSTS = {
-    "road": {"fire": 1, "earth": 1},
-    "settlement": {"fire": 1, "earth": 1, "water": 1, "air": 1},
-    "city": {"air": 2, "aether": 3},
-    "card": {"water": 1, "air": 1, "aether": 1},
+    "road": {"brick": 1, "wood": 1},
+    "settlement": {"brick": 1, "wood": 1, "wool": 1, "grain": 1},
+    "city": {"grain": 2, "ore": 3},
+    "card": {"wool": 1, "grain": 1, "ore": 1},
 }
 PIECES = {"road": 15, "settlement": 5, "city": 4}
 DECK = (
@@ -28,7 +28,7 @@ BANK_SIZE = 19
 HAND_LIMIT = 7
 WIN_POINTS = 10
 MIN_PLAYERS, MAX_PLAYERS = 2, 4
-COLORS = ["#e5484d", "#3e8ef7", "#f5a524", "#30a46c"]
+COLORS = ["#e5484d", "#3e8ef7", "#f4f1ea", "#9b4fd8"]
 LOG_LIMIT = 60
 
 

@@ -1,5 +1,6 @@
-import { Link } from 'react-router-dom';
+import { Link, NavLink } from 'react-router-dom';
 import styles from './Navbar.module.css';
+import { PieceIcon } from '../../features/game/catan/icons';
 import React, { useEffect, useState, useRef } from 'react';
 import { useAppDispatch } from '../../app/hooks';
 import { RootState } from '@/app/store';
@@ -24,12 +25,11 @@ const Navbar: React.FC = () => {
 
   return (
     <nav className={styles.navbar}>
-      <div className={styles.logo}><Link to="/">GameHub</Link></div>
+      <div className={styles.logo}><Link to="/"><PieceIcon kind="settlement" color="#ffd873" size={28} />GameHub</Link></div>
       <div className={styles.navLinks}>
-        <Link to="/" className={styles.navLink}>Home</Link>
-        <Link to="/lobby" className={styles.navLink}>Lobby</Link>
-        <Link to="/leaderboard" className={styles.navLink}>Leaderboard</Link>
-        <Link to="/store" className={styles.navLink}>Store</Link>
+        <NavLink to="/" end className={styles.navLink}>Home</NavLink>
+        <NavLink to="/lobby" className={styles.navLink}>Lobby</NavLink>
+        <NavLink to="/rules" className={styles.navLink}>Rules</NavLink>
       </div>
       <div className={styles.authSection}>
         <div className={styles.userInfoContainer} ref={dropdownRef}>
