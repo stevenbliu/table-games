@@ -8,14 +8,14 @@ without float tolerances. For a pointy-top tile at axial (q, r) the centre is
 import random
 from typing import Dict, List, Optional, Tuple
 
-RESOURCES = ["fire", "earth", "water", "air", "aether"]
+RESOURCES = ["brick", "wood", "wool", "grain", "ore"]
 
 TERRAIN = (
-    ["earth"] * 4
-    + ["water"] * 4
-    + ["air"] * 4
-    + ["fire"] * 3
-    + ["aether"] * 3
+    ["wood"] * 4
+    + ["wool"] * 4
+    + ["grain"] * 4
+    + ["brick"] * 3
+    + ["ore"] * 3
     + ["desert"]
 )
 TOKENS = [2, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 11, 11, 12]

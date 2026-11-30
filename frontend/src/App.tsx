@@ -14,8 +14,7 @@ import type { RootState } from './app/store'; // ✅ Make sure this points to yo
 
 const HomePage = lazy(() => import('./pages/home/homePage'));
 const LobbyPage = lazy(() => import('./pages/lobby/lobbyPage'));
-const LeaderboardPage = lazy(() => import('./pages/leaderboard/leaderboardPage'));
-const StorePage = lazy(() => import('./pages/store/storePage'));
+const RulesPage = lazy(() => import('./pages/rules/rulesPage'));
 const CatanGame = lazy(() => import('./features/game/catan/GamePage'));
 
 const App: React.FC = () => {
@@ -66,8 +65,7 @@ const App: React.FC = () => {
           <Routes>
             <Route path="/" element={<HomePage />} />
             <Route path="/lobby" element={<LobbyPage />} />
-            <Route path="/leaderboard" element={<LeaderboardPage />} />
-            <Route path="/store" element={<StorePage />} />
+            <Route path="/rules" element={<RulesPage />} />
             <Route path="/catan" element={<Navigate to="/lobby" replace />} />
             <Route path="/catan/:gameId" element={<CatanGame />} />
             <Route path="*" element={<Navigate to="/" replace />} />

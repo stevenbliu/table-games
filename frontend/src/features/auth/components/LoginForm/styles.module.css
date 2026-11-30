@@ -1,27 +1,72 @@
 /* features/auth/components/LoginForm/styles.module.css */
 .loginContainer {
+  position: relative;
   display: flex;
   justify-content: center;
   align-items: center;
   min-height: 100vh;
-  background-color: #f5f5f5;
   padding: 20px;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 40%, #0d4a68, #062436 60%, #041722);
+}
+
+.scene {
+  position: absolute;
+  inset: 0;
 }
 
 .loginCard {
-  background: white;
-  border-radius: 12px;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.1);
-  padding: 2rem;
+  position: relative;
   width: 100%;
-  max-width: 400px;
+  max-width: 390px;
+  padding: 2rem;
+  border: 1px solid rgba(185, 138, 69, 0.7);
+  border-radius: 20px;
+  background: rgba(8, 28, 40, 0.84);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(8px);
+  color: #f3e6c8;
   text-align: center;
 }
 
+.loginCard h1 {
+  color: #ffd873;
+  font: 700 2.4rem/1.1 Georgia, 'Times New Roman', serif;
+}
+
+.loginCard > p {
+  margin: 8px 0 22px;
+}
+
 /* Guest login specific styles */
-.guestLoginButton {
+.guestLogin label {
+  display: block;
+  text-align: left;
+}
+
+.guestLogin input {
   width: 100%;
-  margin-bottom: 1rem;
+  margin: 6px 0 16px;
+  padding: 11px 13px;
+  border: 1px solid rgba(185, 138, 69, 0.7);
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.3);
+  color: #fff6e0;
+}
+
+.guestLogin .guestLoginButton {
+  width: 100%;
+  padding: 12px;
+  border: 1px solid #ffd873;
+  border-radius: 10px;
+  background: linear-gradient(#ffcf5c, #d08a20);
+  color: #2b1a06;
+  font-weight: 700;
+}
+
+.loginError {
+  margin-top: 10px;
+  color: #ffab9b;
 }
 
 .loginOptions {

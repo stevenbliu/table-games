@@ -1,0 +1,74 @@
+.dice {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.dice b {
+  min-width: 1.4em;
+  font: 700 1.5rem/1 Georgia, 'Times New Roman', serif;
+  color: #ffd873;
+}
+
+.scene {
+  --size: 36px;
+  width: var(--size);
+  height: var(--size);
+  perspective: 160px;
+}
+
+.cube {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transform: rotateX(var(--x)) rotateY(var(--y));
+  transition: transform 0.9s cubic-bezier(0.2, 0.9, 0.3, 1.05);
+  animation: tumble 0.9s cubic-bezier(0.2, 0.9, 0.3, 1.05);
+}
+
+@keyframes tumble {
+  from {
+    transform: rotateX(-260deg) rotateY(-400deg);
+  }
+}
+
+.face {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template: repeat(3, 1fr) / repeat(3, 1fr);
+  padding: 5px;
+  border-radius: 7px;
+  background: linear-gradient(140deg, #fffaf0, #ecdcb6);
+  box-shadow: inset 0 0 0 1px #c5a96c;
+  backface-visibility: hidden;
+}
+
+.face i {
+  margin: 1.5px;
+  border-radius: 50%;
+}
+
+.face i[data-on='true'] {
+  background: #2b2118;
+}
+
+.f1 i[data-on='true'] {
+  background: #b3261e;
+}
+
+.f1 { transform: translateZ(18px); }
+.f2 { transform: rotateY(90deg) translateZ(18px); }
+.f3 { transform: rotateX(90deg) translateZ(18px); }
+.f4 { transform: rotateX(-90deg) translateZ(18px); }
+.f5 { transform: rotateY(-90deg) translateZ(18px); }
+.f6 { transform: rotateY(180deg) translateZ(18px); }
+
+@media (prefers-reduced-motion: reduce) {
+  .cube {
+    transition: none;
+    animation: none;
+  }
+}

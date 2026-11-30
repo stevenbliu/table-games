@@ -1,6 +1,6 @@
-import type { GameSummary } from '../../lobby/lobbyApi';
+import type { GameSummary } from '../../lobby/useLobby';
 
-export const RESOURCES = ['fire', 'earth', 'water', 'air', 'aether'] as const;
+export const RESOURCES = ['brick', 'wood', 'wool', 'grain', 'ore'] as const;
 export type Resource = (typeof RESOURCES)[number];
 export type Bundle = Partial<Record<Resource, number>>;
 export type Card = 'knight' | 'victory' | 'roads' | 'plenty' | 'monopoly';

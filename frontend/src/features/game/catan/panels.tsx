@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { typeEmojiMap } from './assets/temp_assets';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { PieceIcon, ResourceIcon } from './icons';
 import { RESOURCES, type Act, type Bundle, type Card, type GameView, type Resource } from './types';
 import styles from './catan.module.css';
 
@@ -16,8 +16,8 @@ export function BundleText({ bundle }: { bundle: Bundle }) {
     <>
       {RESOURCES.filter((r) => bundle[r]).map((r) => (
         <span key={r} className={styles.bundle}>
-          {bundle[r]} {typeEmojiMap[r]}
-          <span className={styles.srOnly}>{r}</span>
+          {bundle[r]}
+          <ResourceIcon resource={r} size={18} label={r} />
         </span>
       ))}
     </>
@@ -72,7 +72,7 @@ function Stepper({
   return (
     <div className={styles.stepper}>
       <span>
-        {typeEmojiMap[resource]} {resource} {note && <small>{note}</small>}
+        <ResourceIcon resource={resource} size={24} /> {resource} {note && <small>{note}</small>}
       </span>
       <button type="button" aria-label={`Less ${resource}`} disabled={value <= 0} onClick={() => onChange(value - 1)}>
         −
@@ -163,7 +163,12 @@ export function TradeDialog({ game, act, onClose }: { game: GameView; act: Act; 
         </div>
       </div>
       <p className={styles.hint}>
-        Bank rates: {RESOURCES.map((r) => `${typeEmojiMap[r]} ${me.rates[r]}:1`).join('  ')}
+        Bank rates:{' '}
+        {RESOURCES.map((r) => (
+          <span key={r} className={styles.bundle}>
+            <ResourceIcon resource={r} size={18} label={r} /> {me.rates[r]}:1
+          </span>
+        ))}
       </p>
       <div className={styles.row}>
         <button
@@ -252,7 +257,7 @@ export function PickDialog({
             aria-pressed={picks.includes(r)}
             onClick={() => setPicks([...picks, r].slice(-need))}
           >
-            {typeEmojiMap[r]} {r}
+            <ResourceIcon resource={r} size={26} /> {r}
             {picks.includes(r) && ` ×${picks.filter((p) => p === r).length}`}
           </button>
         ))}
@@ -281,20 +286,26 @@ export function PlayerList({
           <li
             key={p.seat}
             className={game.waitingOn.includes(p.seat) ? styles.activePlayer : undefined}
-            style={{ borderLeftColor: p.color, opacity: p.active ? 1 : 0.5 }}
+            style={{ '--seat': p.color, opacity: p.active ? 1 : 0.5 } as CSSProperties}
           >
             <div className={styles.playerTop}>
+              <span className={styles.badge}>
+                <PieceIcon kind="settlement" color={p.color} size={20} />
+              </span>
               <b>
                 {p.name}
                 {p.seat === game.me?.seat && ' (you)'}
               </b>
-              <span title="Points">🏆 {p.points}</span>
+              <span className={styles.points} title="Points">
+                {p.points}
+                <span className={styles.srOnly}> points</span>
+              </span>
             </div>
             <div className={styles.stats}>
-              <span title="Resources in hand">🎒 {p.handCount}</span>
-              <span title="Cards">🃏 {p.cardCount}</span>
-              <span title="Knights played">⚔️ {p.knights}</span>
-              <span title="Longest road">🛣️ {p.roadLength}</span>
+              <span>Hand <b>{p.handCount}</b></span>
+              <span>Cards <b>{p.cardCount}</b></span>
+              <span>Knights <b>{p.knights}</b></span>
+              <span>Road <b>{p.roadLength}</b></span>
             </div>
             {(game.longestRoad === p.seat || game.largestArmy === p.seat) && (
               <div className={styles.awards}>

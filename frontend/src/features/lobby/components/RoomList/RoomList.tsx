@@ -1,6 +1,6 @@
 import React from 'react';
 import styles from './RoomList.module.css';
-import type { GameSummary } from '../../lobbyApi';
+import type { GameSummary } from '../../useLobby';
 
 type RoomListProps = {
   games: GameSummary[];
@@ -10,58 +10,36 @@ type RoomListProps = {
 
 const STATUS = { waiting: 'Waiting', playing: 'In progress', finished: 'Finished' };
 
-const formatTime = (seconds: number) =>
-  new Date(seconds * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-
 function label(game: GameSummary, userId: string | null) {
   if (game.status === 'finished') return 'View';
   if (game.players.some((p) => p.id === userId)) return 'Return';
   if (game.status === 'playing') return 'Watch';
-  return game.players.length >= game.max_players ? 'Full' : 'Join game';
+  return game.players.length >= game.max_players ? 'Full' : 'Join';
 }
 
 const RoomList: React.FC<RoomListProps> = ({ games, userId, onOpen }) => (
-  <div className={styles.roomGrid}>
+  <ul className={styles.rooms}>
     {games.map((game) => {
       const action = label(game, userId);
       return (
-        <div key={game.id} className={styles.roomCard}>
-          <div className={styles.roomHeader}>
-            <h3 className={styles.roomName}>{game.name}</h3>
-            <span className={styles.roomTime}>{formatTime(game.created_at)}</span>
+        <li key={game.id} className={styles.room}>
+          <div className={styles.info}>
+            <b>
+              {game.name}
+              {game.private && ' (private)'}
+            </b>
+            <span>{game.players.map((p) => p.name).join(', ')}</span>
           </div>
-
-          <div className={styles.roomMeta}>
-            <span className={styles.playerCount}>
-              {STATUS[game.status]} · {game.players.length}/{game.max_players} players
-            </span>
-            <div className={styles.progressBar}>
-              <div
-                className={styles.progressFill}
-                style={{ width: `${(game.players.length / game.max_players) * 100}%` }}
-              ></div>
-            </div>
-          </div>
-
-          <ul className={styles.playerList}>
-            {game.players.map((player) => (
-              <li key={player.id} className={styles.playerItem}>
-                <span className={styles.playerName}>{player.name}</span>
-              </li>
-            ))}
-          </ul>
-
-          <button
-            className={styles.joinButton}
-            onClick={() => onOpen(game.id)}
-            disabled={action === 'Full'}
-          >
+          <span className={styles[game.status]}>
+            {STATUS[game.status]} · {game.players.length}/{game.max_players}
+          </span>
+          <button type="button" onClick={() => onOpen(game.id)} disabled={action === 'Full'}>
             {action}
           </button>
-        </div>
+        </li>
       );
     })}
-  </div>
+  </ul>
 );
 
 export default RoomList;

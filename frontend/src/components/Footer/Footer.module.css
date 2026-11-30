@@ -1,7 +1,8 @@
 /* Footer.module.css */
 .footer {
-  background-color: #1a1a1a;
-  color: #ffffff;
+  border-top: 1px solid rgba(185, 138, 69, 0.45);
+  background-color: #041722;
+  color: #f3e6c8;
   padding: 0.25rem 0;
   font-family: 'Segoe UI', sans-serif;
   font-size: 0.7rem;
@@ -63,7 +64,7 @@
 }
 
 .footerColumn a {
-  color: #b0b0b0;
+  color: #c9bd9f;
   text-decoration: none;
   white-space: nowrap;
   transition: color 0.2s;
@@ -94,7 +95,7 @@
 
 .socialIcon {
   font-size: 0.9rem;
-  color: #b0b0b0;
+  color: #c9bd9f;
   transition: color 0.2s;
 }
 

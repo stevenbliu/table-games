@@ -25,8 +25,7 @@
 .childrenContainer {
   flex: 1;
   /* padding: 1rem; */
-  background: rgba(255, 255, 255, 0.05);
-  border-radius: 12px;
+  background: radial-gradient(circle at 60% 30%, #0d4a68, #062436 60%, #041722);
   overflow: auto;
   position: inherit;
 }
